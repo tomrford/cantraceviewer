@@ -1,5 +1,5 @@
 import type { CrosshairId, LegendCrosshairMode } from '@/lib/plot/plot-crosshair';
-import { formatDecodedValue, nearestSignalSample } from '@/lib/plot/signal-plot-data';
+import { formatDecodedValue, signalSampleAt } from '@/lib/plot/signal-plot-data';
 import { MAX_Y_AXES } from '@/lib/plot/y-axis';
 import { searchIndex } from '@/lib/search-index';
 import type { SelectorSearchIndex } from '@/lib/selector-list';
@@ -302,7 +302,7 @@ export function createWebMcpTools(host: WebMcpHost): WebMcpTool[] {
 			name: 'inspect_at_times',
 			title: 'Inspect signal values at times',
 			description:
-				'Read nearest decoded samples, units, enum labels and deltas without moving the plot. Omit timesMs to read current crosshairs in C1/C2 order. Sample timestamps and distances show sampling uncertainty; nearest samples are not interpolated or necessarily simultaneous.',
+				"Read the latest decoded sample at or before each time (matching the legend), with units, enum labels and deltas, without moving the plot. Omit timesMs to read current crosshairs in C1/C2 order. Times before a signal's first sample return null; sample timestamps and distances show how far back each held sample lies (values are not interpolated or necessarily simultaneous).",
 			inputSchema: {
 				type: 'object',
 				properties: {
@@ -508,13 +508,16 @@ function inspectSignal({ signal, series }: DecodedPlotSignal, timesMs: number[])
 		sourcePoints,
 		sampleRangeMs,
 		samples: timesMs.map((requestedTimeMs, index) => {
-			const sample = nearestSignalSample(sourceTimes, sourceValues, requestedTimeMs);
+			const outsideSampleRange =
+				sampleRangeMs !== null &&
+				(requestedTimeMs < sampleRangeMs.startMs || requestedTimeMs > sampleRangeMs.endMs);
+			const sample = signalSampleAt(sourceTimes, sourceValues, requestedTimeMs);
 			if (sample === null) {
 				return {
 					requestedTimeMs,
 					sampleTimeMs: null,
 					distanceMs: null,
-					outsideSampleRange: false,
+					outsideSampleRange,
 					value: null,
 					formattedValue: '-',
 					outOfRange: false,
@@ -526,14 +529,12 @@ function inspectSignal({ signal, series }: DecodedPlotSignal, timesMs: number[])
 			const previous =
 				index === 0 || signal.format.valueDescriptions.length > 0
 					? null
-					: nearestSignalSample(sourceTimes, sourceValues, timesMs[index - 1]);
+					: signalSampleAt(sourceTimes, sourceValues, timesMs[index - 1]);
 			return {
 				requestedTimeMs,
 				sampleTimeMs: sample.timeMs,
-				distanceMs: Math.abs(sample.timeMs - requestedTimeMs),
-				outsideSampleRange:
-					sampleRangeMs !== null &&
-					(requestedTimeMs < sampleRangeMs.startMs || requestedTimeMs > sampleRangeMs.endMs),
+				distanceMs: requestedTimeMs - sample.timeMs,
+				outsideSampleRange,
 				value: sample.value,
 				formattedValue: formatted.text,
 				outOfRange: formatted.outOfRange,
