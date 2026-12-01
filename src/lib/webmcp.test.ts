@@ -107,10 +107,10 @@ describe('WebMCP catalogue operations', () => {
 });
 
 describe('WebMCP numerical analysis', () => {
-	it('returns nearest numerical samples, formatted values, and deltas', async () => {
+	it('returns held numerical samples at or before each time, formatted values, and deltas', async () => {
 		const tool = toolsByName(fakeHost()).inspect_at_times;
 		const result = (await tool.execute({
-			timesMs: [4, 16],
+			timesMs: [4, 16, 20],
 			signals: [engineKey, 'Status.EngineRpm']
 		})) as {
 			results: Array<{ key: string; samples: Array<Record<string, unknown>> }>;
@@ -132,14 +132,32 @@ describe('WebMCP numerical analysis', () => {
 				},
 				{
 					requestedTimeMs: 16,
+					sampleTimeMs: 10,
+					distanceMs: 6,
+					outsideSampleRange: false,
+					value: 1200,
+					formattedValue: '1200 rpm',
+					deltaFromPrevious: 200
+				},
+				{
+					requestedTimeMs: 20,
 					sampleTimeMs: 20,
-					distanceMs: 4,
+					distanceMs: 0,
+					outsideSampleRange: false,
 					value: 1400,
-					deltaFromPrevious: 400
+					formattedValue: '1400 rpm',
+					deltaFromPrevious: 200
 				}
 			]
 		});
 		expect(result.results[1]?.samples[1]).toMatchObject({
+			sampleTimeMs: 10,
+			value: 1,
+			formattedValue: 'Stopped',
+			deltaFromPrevious: null
+		});
+		expect(result.results[1]?.samples[2]).toMatchObject({
+			sampleTimeMs: 20,
 			value: 2,
 			formattedValue: 'Running',
 			deltaFromPrevious: null
@@ -203,7 +221,7 @@ describe('WebMCP shared plot', () => {
 		expect(JSON.stringify(summary)).not.toContain('8400');
 	});
 
-	it('places exact markers and reads their nearest samples without moving the shared plot', async () => {
+	it('places exact markers and reads their held samples without moving the shared plot', async () => {
 		const { tools, speed } = plot();
 		await tools.set_time_window.execute({ startMs: 2, endMs: 18 });
 		const result = await tools.set_crosshairs.execute({
@@ -228,7 +246,7 @@ describe('WebMCP shared plot', () => {
 				{
 					samples: [
 						{ sampleTimeMs: 0, value: 400, distanceMs: 4 },
-						{ sampleTimeMs: 20, value: 8400, distanceMs: 4, deltaFromPrevious: 8000 }
+						{ sampleTimeMs: 0, value: 400, distanceMs: 16, deltaFromPrevious: 0 }
 					]
 				}
 			]
@@ -356,8 +374,21 @@ describe('WebMCP shared plot', () => {
 			results: [
 				{
 					samples: [
-						{ outsideSampleRange: true, sampleTimeMs: 0, value: 400, distanceMs: 5 },
-						{ outsideSampleRange: true, sampleTimeMs: 20, value: 8400, distanceMs: 5 }
+						{
+							outsideSampleRange: true,
+							sampleTimeMs: null,
+							value: null,
+							distanceMs: null,
+							formattedValue: '-',
+							deltaFromPrevious: null
+						},
+						{
+							outsideSampleRange: true,
+							sampleTimeMs: 20,
+							value: 8400,
+							distanceMs: 5,
+							deltaFromPrevious: null
+						}
 					]
 				}
 			]

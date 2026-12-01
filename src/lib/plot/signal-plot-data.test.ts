@@ -8,8 +8,8 @@ import {
 	formatAxisValue,
 	formatDecodedValue,
 	formatTimeDelta,
-	nearestSignalSample,
 	renderIndexRange,
+	signalSampleAt,
 	signalYRange
 } from '@/lib/plot/signal-plot-data';
 import type { SignalFormat } from '@/lib/signal';
@@ -260,26 +260,48 @@ describe('signal plot data', () => {
 		});
 	});
 
-	it('calculates signal deltas from the samples nearest each crosshair', () => {
-		const signal = view([0, 10, 20], [5, 10, 25], { unit: 'V', factor: 0.1 });
+	it('holds the prior sample between messages and shows a dash before the first sample', () => {
+		const signal = view([10, 20, 30], [5, 10, 25], { unit: 'V', factor: 0.1 });
 
 		expect(crosshairValue(signal, 9)).toEqual({
+			text: '-',
+			outOfRange: false
+		});
+		expect(crosshairValue(signal, 19)).toEqual({
+			text: '5.0 V',
+			outOfRange: false
+		});
+		expect(crosshairValue(signal, 20)).toEqual({
 			text: '10.0 V',
 			outOfRange: false
 		});
-		expect(crosshairDeltaValue(signal, 9, 19)).toEqual({
+		expect(crosshairDeltaValue(signal, 9, 25)).toEqual({
+			text: '-',
+			outOfRange: false
+		});
+		expect(crosshairDeltaValue(signal, 19, 29)).toEqual({
+			text: '5.0 V',
+			outOfRange: false
+		});
+		expect(crosshairDeltaValue(signal, 20, 30)).toEqual({
 			text: '15.0 V',
 			outOfRange: false
 		});
 	});
 
-	it('returns the nearest sample with ties resolved towards the earlier sample', () => {
-		const times = new Float64Array([0, 10, 20]);
-		const values = new Float64Array([5, 10, 25]);
+	it('returns the latest sample at or before the query time, or null before the first sample', () => {
+		const times = new Float64Array([10, 20, 20, 30]);
+		const values = new Float64Array([5, 10, 12, 25]);
 
-		expect(nearestSignalSample(times, values, 15)).toEqual({ timeMs: 10, value: 10 });
-		expect(nearestSignalSample(times, values, 19)).toEqual({ timeMs: 20, value: 25 });
-		expect(nearestSignalSample(times, values, Number.NaN)).toBeNull();
+		expect(signalSampleAt(times, values, 9)).toBeNull();
+		expect(signalSampleAt(times, values, 10)).toEqual({ timeMs: 10, value: 5 });
+		expect(signalSampleAt(times, values, 15)).toEqual({ timeMs: 10, value: 5 });
+		expect(signalSampleAt(times, values, 19.999)).toEqual({ timeMs: 10, value: 5 });
+		expect(signalSampleAt(times, values, 20)).toEqual({ timeMs: 20, value: 12 });
+		expect(signalSampleAt(times, values, 29)).toEqual({ timeMs: 20, value: 12 });
+		expect(signalSampleAt(times, values, 35)).toEqual({ timeMs: 30, value: 25 });
+		expect(signalSampleAt(times, values, Number.NaN)).toBeNull();
+		expect(signalSampleAt(new Float64Array(), new Float64Array(), 10)).toBeNull();
 	});
 
 	it('does not calculate numeric deltas for enumerated signals', () => {

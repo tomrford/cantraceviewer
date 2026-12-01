@@ -53,7 +53,7 @@ Exercise actual user paths; do not seed IndexedDB/local storage or invoke intern
 
 For frame timing, keep the application window and browser pane visible and confirm the measured animation-frame cadence before collecting results. Record display refresh rate, browser, fixture size and whether input was real or synthetic. Treat background/throttled runs as inconclusive; they cannot establish interactive frame time. Use matching conditions for baseline and candidate.
 
-For comparisons use `baseline/` and `candidate/` directories plus paired expected/actual results with identical actions and inputs. Derive numerical expectations independently from fixture bytes/contracts: demo PowertrainStatus at 10 ms has vehicle_speed 100 km/h and engine_rpm 4488 rpm; at 110 ms they are 123.4 km/h and 5379 rpm. Record nearest-sample timestamps/distances. Formatting can differ between revisions.
+For comparisons use `baseline/` and `candidate/` directories plus paired expected/actual results with identical actions and inputs. Derive numerical expectations independently from fixture bytes/contracts: demo PowertrainStatus at 10 ms has vehicle_speed 100 km/h and engine_rpm 4488 rpm; at 110 ms they are 123.4 km/h and 5379 rpm. Record held-sample timestamps/distances. Formatting can differ between revisions.
 
 ## Cleanup
 

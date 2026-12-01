@@ -120,7 +120,7 @@ export function crosshairValue(
 	{ signal, series }: DecodedPlotSignal,
 	x: number
 ): LegendSignalValue {
-	const sample = nearestSignalSample(series.timesMs, series.values, x);
+	const sample = signalSampleAt(series.timesMs, series.values, x);
 	return formatDecodedValue(sample?.value ?? null, signal.format);
 }
 
@@ -133,8 +133,8 @@ export function crosshairDeltaValue(
 		return { text: 'N/A', outOfRange: false };
 	}
 
-	const from = nearestSignalSample(series.timesMs, series.values, fromX)?.value ?? null;
-	const to = nearestSignalSample(series.timesMs, series.values, toX)?.value ?? null;
+	const from = signalSampleAt(series.timesMs, series.values, fromX)?.value ?? null;
+	const to = signalSampleAt(series.timesMs, series.values, toX)?.value ?? null;
 	if (from === null || to === null || !Number.isFinite(from) || !Number.isFinite(to)) {
 		return { text: '-', outOfRange: false };
 	}
@@ -268,18 +268,17 @@ function seriesDomain(series: DecodedSignalSeries): ViewDomain | null {
 	return domain;
 }
 
-export function nearestSignalSample(
+/** The most recent sample at or before `timeMs`, or `null` before the first sample. */
+export function signalSampleAt(
 	timesMs: Float64Array,
 	values: Float64Array,
 	timeMs: number
 ): SignalSample | null {
 	const points = Math.min(timesMs.length, values.length);
 	if (points === 0 || !Number.isFinite(timeMs)) return null;
-	const low = Math.min(bisect(timesMs, timeMs, false), points - 1);
-	const previous = Math.max(0, low - 1);
-	const nearest =
-		Math.abs(timesMs[previous] - timeMs) <= Math.abs(timesMs[low] - timeMs) ? previous : low;
-	return { timeMs: timesMs[nearest], value: values[nearest] };
+	const index = Math.min(bisect(timesMs, timeMs, true), points) - 1;
+	if (index < 0) return null;
+	return { timeMs: timesMs[index], value: values[index] };
 }
 
 function visibleIndexRange(x: Float64Array, xMin: number, xMax: number) {
