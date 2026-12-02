@@ -1,8 +1,8 @@
 import { spawnSync } from 'node:child_process';
 
-// GHSA-ghv9-86vm-4v8m is fixed in cross-spawn 7.1.x (published 2026-11-28/29); temporary ignore until it clears the 3-day minimumReleaseAge.
+// GHSA-37g9-w4hg-h9qr is fixed in ws 8.23.0, and wrangler's miniflare still pins ws 8.21.0.
 const audits = [
-	['bun', ['audit', '--ignore=GHSA-ghv9-86vm-4v8m']],
+	['bun', ['audit', '--ignore=GHSA-37g9-w4hg-h9qr']],
 	['cargo', ['audit', '--file', 'wasm/Cargo.lock']]
 ];
 
