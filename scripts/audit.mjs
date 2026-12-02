@@ -1,8 +1,7 @@
 import { spawnSync } from 'node:child_process';
 
-// GHSA-ghv9-86vm-4v8m is fixed in cross-spawn 7.1.x (published 2026-11-28/29); temporary ignore until it clears the 3-day minimumReleaseAge.
 const audits = [
-	['bun', ['audit', '--ignore=GHSA-ghv9-86vm-4v8m']],
+	['bun', ['audit']],
 	['cargo', ['audit', '--file', 'wasm/Cargo.lock']]
 ];
 
