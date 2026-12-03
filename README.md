@@ -2,7 +2,7 @@
 
 [Open CAN Trace Viewer](https://cantraceviewer.com)
 
-CAN Trace Viewer is a focused browser-based plotter for ASC, PCAN TRC 1.x/2.x, BLF, and MF4 vehicle data. Add DBC files to decode raw CAN frames, or select native measurement channels already decoded in an MF4 file. Inspect them together on a shared time axis. Your files stay on your device, with no upload, account, or subscription.
+CAN Trace Viewer is a focused browser-based plotter for ASC, PCAN TRC 1.x/2.x, BLF, and MF4 vehicle data. [CANedge](https://www.csselectronics.com/products/can-bus-data-logger-4g-lte-canedge3-gnss) MF4 logs open once finalized (e.g. with the [mdf2mdf](https://canlogger.csselectronics.com/canedge-getting-started/ce3/log-file-tools/mdf4-converters/) converter). Add DBC files to decode raw CAN frames, or select native measurement channels already decoded in an MF4 file. Inspect them together on a shared time axis. Your files stay on your device, with no upload, account, or subscription.
 
 I built this for all those times I wanted to "just see quickly what the 3 or 4 important signals were doing". I did not want to wait minutes for a large, slow, licence-requiring automotive desktop app to open. This is the convenient alternative I wanted for most of my trace work, not another desktop-grade graphing tool.
 
