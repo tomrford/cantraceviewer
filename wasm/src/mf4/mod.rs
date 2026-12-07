@@ -486,6 +486,26 @@ mod tests {
     }
 
     #[test]
+    fn rejects_stale_dt_lengths_in_multiple_data_groups() {
+        let mut bytes = include_bytes!("../../tests/fixtures/mf4/hybrid-embedded-dbc.mf4").to_vec();
+        bytes[..8].copy_from_slice(b"UnFinMF ");
+        bytes[60..62].copy_from_slice(&0x05_u16.to_le_bytes());
+        // Move the raw CAN and decoded measurement DT blocks together to EOF, then mark both
+        // lengths stale. The second DT bounds the first, even though no metadata comes after it.
+        for (data_link, block) in [(1624, 552..600), (1688, 600..696)] {
+            let address = bytes.len();
+            bytes[data_link..data_link + 8].copy_from_slice(&(address as u64).to_le_bytes());
+            bytes.extend_from_within(block);
+            bytes[address + 8..address + 16].copy_from_slice(&24_u64.to_le_bytes());
+        }
+
+        assert!(matches!(
+            Document::parse(bytes, 4096, 1 << 20),
+            Err(Mf4Error::UnsupportedUnfinalized)
+        ));
+    }
+
+    #[test]
     fn reports_embedded_arxml_as_separate_unsupported_work() {
         let index = FileIndex {
             measurement_start_ms: None,

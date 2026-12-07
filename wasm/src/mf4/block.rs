@@ -207,6 +207,15 @@ pub(super) fn parse_index(bytes: &[u8], max_dbc_bytes: usize) -> Result<FileInde
         .flatten();
     let data_groups = parse_data_groups(bytes, header.link(0)?)?;
     let open_data_block = if unfinalized_flags & UNFINALIZED_LAST_DT_LENGTH != 0 {
+        // Each data group can have a stale DT length. Only a single data group can run to EOF.
+        if data_groups
+            .iter()
+            .filter(|group| group.data_address != 0)
+            .nth(1)
+            .is_some()
+        {
+            return Err(Mf4Error::UnsupportedUnfinalized);
+        }
         open_data_block(bytes)?
     } else {
         None
