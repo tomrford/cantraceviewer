@@ -3,6 +3,13 @@ use std::collections::BTreeSet;
 use super::{Mf4Error, inflate_zlib};
 
 const COMMON_HEADER_SIZE: usize = 24;
+const UNFINALIZED_SIGNATURE: &[u8] = b"UnFinMF ";
+// Stale cycle counters (CG and SR), stale last DT and RD block lengths, and stale VLSD channel
+// group byte counts. Only the cycle counters and the last DT block length are read here.
+const RECOVERABLE_UNFINALIZED_FLAGS: u16 = 0x01 | 0x02 | 0x04 | 0x08 | 0x20;
+const UNFINALIZED_LAST_DT_LENGTH: u16 = 0x04;
+const VLSD_GROUP_FLAG: u16 = 0x01;
+const BUS_EVENT_GROUP_FLAG: u16 = 0x02;
 
 #[derive(Clone, Debug)]
 pub(super) struct Channel {
@@ -16,6 +23,7 @@ pub(super) struct Channel {
     pub(super) bit_count: u32,
     pub(super) flags: u32,
     pub(super) invalidation_bit: u32,
+    pub(super) data_link: u64,
     pub(super) conversion: Conversion,
     pub(super) unit: String,
 }
@@ -38,8 +46,12 @@ pub(super) struct Conversion {
 }
 
 impl Conversion {
-    fn is_supported(&self) -> bool {
+    pub(super) fn is_supported(&self) -> bool {
         matches!(self.kind, 0..=2 | 4 | 5)
+    }
+
+    pub(super) fn is_identity(&self) -> bool {
+        self.kind == 0
     }
 
     pub(super) fn apply(&self, raw: f64) -> Option<f64> {
@@ -62,6 +74,7 @@ impl Conversion {
 
 #[derive(Clone, Debug)]
 pub(super) struct ChannelGroup {
+    pub(super) address: u64,
     pub(super) name: String,
     pub(super) record_id: u64,
     pub(super) cycles: usize,
@@ -75,6 +88,17 @@ pub(super) struct ChannelGroup {
 impl ChannelGroup {
     pub(super) fn record_size(&self) -> Option<usize> {
         self.sample_size.checked_add(self.invalidation_size)
+    }
+
+    /// A variable-length signal data group: each record is a length-prefixed value that a
+    /// channel of another group in the same data group points to.
+    pub(super) fn is_vlsd(&self) -> bool {
+        self.flags & VLSD_GROUP_FLAG != 0
+    }
+
+    /// A bus-event channel group holding raw bus frames or errors rather than decoded channels.
+    pub(super) fn is_bus_event(&self) -> bool {
+        self.flags & BUS_EVENT_GROUP_FLAG != 0
     }
 }
 
@@ -115,6 +139,11 @@ fn should_materialize_attachment(
 #[derive(Debug)]
 pub(super) struct FileIndex {
     pub(super) measurement_start_ms: Option<i64>,
+    /// Unfinalized files carry stale cycle counters and may end mid-record.
+    pub(super) unfinalized: bool,
+    /// The last DT block of an unfinalized file, whose length was never written: its data runs to
+    /// the end of the file.
+    pub(super) open_data_block: Option<u64>,
     pub(super) data_groups: Vec<DataGroup>,
     pub(super) attachments: Vec<Attachment>,
 }
@@ -147,10 +176,8 @@ impl Block<'_> {
 
 pub(super) fn parse_index(bytes: &[u8], max_dbc_bytes: usize) -> Result<FileIndex, Mf4Error> {
     let signature = bytes.get(..8);
-    if signature == Some(b"UnFinMF ") {
-        return Err(Mf4Error::UnsupportedUnfinalized);
-    }
-    if bytes.len() < 64 + COMMON_HEADER_SIZE || signature != Some(b"MDF     ") {
+    let unfinalized = signature == Some(UNFINALIZED_SIGNATURE);
+    if bytes.len() < 64 + COMMON_HEADER_SIZE || !(unfinalized || signature == Some(b"MDF     ")) {
         return Err(Mf4Error::InvalidHeader);
     }
     let version = std::str::from_utf8(bytes.get(8..16).ok_or(Mf4Error::InvalidHeader)?)
@@ -160,6 +187,16 @@ pub(super) fn parse_index(bytes: &[u8], max_dbc_bytes: usize) -> Result<FileInde
         return Err(Mf4Error::UnsupportedVersion(version.to_owned()));
     }
 
+    let unfinalized_flags = if unfinalized {
+        let standard = read_u16(bytes, 60)?;
+        if standard & !RECOVERABLE_UNFINALIZED_FLAGS != 0 || read_u16(bytes, 62)? != 0 {
+            return Err(Mf4Error::UnsupportedUnfinalized);
+        }
+        standard
+    } else {
+        0
+    };
+
     let header = read_block(bytes, 64)?;
     if header.id() != b"##HD" || header.link_count < 6 {
         return Err(Mf4Error::InvalidHeader);
@@ -168,12 +205,54 @@ pub(super) fn parse_index(bytes: &[u8], max_dbc_bytes: usize) -> Result<FileInde
     let measurement_start_ms = (start_ns != 0)
         .then(|| i64::try_from(start_ns / 1_000_000).ok())
         .flatten();
+    let data_groups = parse_data_groups(bytes, header.link(0)?)?;
+    let open_data_block = if unfinalized_flags & UNFINALIZED_LAST_DT_LENGTH != 0 {
+        // Each data group can have a stale DT length. Only a single data group can run to EOF.
+        if data_groups
+            .iter()
+            .filter(|group| group.data_address != 0)
+            .nth(1)
+            .is_some()
+        {
+            return Err(Mf4Error::UnsupportedUnfinalized);
+        }
+        open_data_block(bytes)?
+    } else {
+        None
+    };
 
     Ok(FileIndex {
         measurement_start_ms,
-        data_groups: parse_data_groups(bytes, header.link(0)?)?,
+        unfinalized,
+        open_data_block,
+        data_groups,
         attachments: parse_attachments(bytes, header.link(3)?, max_dbc_bytes)?,
     })
+}
+
+/// The DT block written last, whose data runs to the end of the file. That holds only while no
+/// block the file links to was written after it.
+fn open_data_block(bytes: &[u8]) -> Result<Option<u64>, Mf4Error> {
+    let mut last_data = None;
+    let mut last_other = 0;
+    let mut seen = BTreeSet::new();
+    let mut pending = vec![64];
+    while let Some(address) = pending.pop() {
+        if address == 0 || !seen.insert(address) {
+            continue;
+        }
+        let block = read_block(bytes, address)?;
+        if block.id() == b"##DT" {
+            last_data = last_data.max(Some(address));
+        } else {
+            last_other = last_other.max(address);
+        }
+        pending.extend((0..block.link_count).filter_map(|index| block.link(index).ok()));
+    }
+    match last_data {
+        Some(data) if last_other > data => Err(Mf4Error::UnsupportedUnfinalized),
+        _ => Ok(last_data),
+    }
 }
 
 fn parse_data_groups(bytes: &[u8], first_address: u64) -> Result<Vec<DataGroup>, Mf4Error> {
@@ -196,7 +275,12 @@ fn parse_data_groups(bytes: &[u8], first_address: u64) -> Result<Vec<DataGroup>,
                 return Err(Mf4Error::LinkCycle);
             }
             let group_block = read_block(bytes, group_address)?;
-            groups.push(parse_channel_group(bytes, group_block, groups.len())?);
+            groups.push(parse_channel_group(
+                bytes,
+                group_address,
+                group_block,
+                groups.len(),
+            )?);
             group_address = group_block.link(0)?;
         }
         output.push(DataGroup {
@@ -211,6 +295,7 @@ fn parse_data_groups(bytes: &[u8], first_address: u64) -> Result<Vec<DataGroup>,
 
 fn parse_channel_group(
     bytes: &[u8],
+    address: u64,
     block: Block<'_>,
     fallback_index: usize,
 ) -> Result<ChannelGroup, Mf4Error> {
@@ -227,6 +312,7 @@ fn parse_channel_group(
     parse_channel_chain(bytes, block.link(1)?, &mut seen, &mut channels)?;
 
     Ok(ChannelGroup {
+        address,
         name,
         record_id: read_u64(data, 0)?,
         cycles: usize::try_from(read_u64(data, 8)?)
@@ -284,6 +370,7 @@ fn parse_channel(bytes: &[u8], address: u64, block: Block<'_>) -> Result<Channel
         bit_count: read_u32(data, 8)?,
         flags: read_u32(data, 12)?,
         invalidation_bit: read_u32(data, 16)?,
+        data_link: block.link(5)?,
         conversion,
         unit,
     })
@@ -366,15 +453,28 @@ fn parse_attachments(
     Ok(output)
 }
 
-pub(super) fn collect_data(
-    bytes: &[u8],
-    address: u64,
-    max_data_bytes: usize,
-) -> Result<Vec<u8>, Mf4Error> {
-    let mut output = Vec::new();
-    let mut seen = BTreeSet::new();
-    collect_data_at(bytes, address, &mut seen, &mut output, max_data_bytes)?;
-    Ok(output)
+pub(super) struct DataSource<'a> {
+    pub(super) bytes: &'a [u8],
+    pub(super) open_data_block: Option<u64>,
+    pub(super) max_data_bytes: usize,
+}
+
+impl<'a> DataSource<'a> {
+    pub(super) fn new(bytes: &'a [u8], index: &FileIndex, max_data_bytes: usize) -> Self {
+        Self {
+            bytes,
+            open_data_block: index.open_data_block,
+            max_data_bytes,
+        }
+    }
+
+    /// Materializes the data, or signal data, chain starting at `address`.
+    pub(super) fn collect(&self, address: u64) -> Result<Vec<u8>, Mf4Error> {
+        let mut output = Vec::new();
+        let mut seen = BTreeSet::new();
+        collect_data_at(self, address, &mut seen, &mut output)?;
+        Ok(output)
+    }
 }
 
 fn checked_materialized_size(
@@ -403,12 +503,16 @@ fn reserve_materialized_data(
 }
 
 fn collect_data_at(
-    bytes: &[u8],
+    source: &DataSource<'_>,
     address: u64,
     seen: &mut BTreeSet<u64>,
     output: &mut Vec<u8>,
-    max_data_bytes: usize,
 ) -> Result<(), Mf4Error> {
+    let DataSource {
+        bytes,
+        max_data_bytes,
+        ..
+    } = *source;
     if address == 0 {
         return Ok(());
     }
@@ -417,9 +521,14 @@ fn collect_data_at(
     }
     let block = read_block(bytes, address)?;
     match block.id() {
-        b"##DT" | b"##DV" => {
-            reserve_materialized_data(output, block.data().len(), max_data_bytes)?;
-            output.extend_from_slice(block.data());
+        b"##DT" | b"##DV" | b"##SD" => {
+            let data = if source.open_data_block == Some(address) {
+                &bytes[block.data_offset..]
+            } else {
+                block.data()
+            };
+            reserve_materialized_data(output, data.len(), max_data_bytes)?;
+            output.extend_from_slice(data);
         }
         b"##DZ" => {
             let data = block.data();
@@ -450,12 +559,12 @@ fn collect_data_at(
             for index in 1..block.link_count {
                 let fragment = block.link(index)?;
                 if fragment != 0 {
-                    collect_data_at(bytes, fragment, seen, output, max_data_bytes)?;
+                    collect_data_at(source, fragment, seen, output)?;
                 }
             }
             let next = block.link(0)?;
             if next != 0 {
-                collect_data_at(bytes, next, seen, output, max_data_bytes)?;
+                collect_data_at(source, next, seen, output)?;
             }
         }
         b"##HL" => {
@@ -467,7 +576,7 @@ fn collect_data_at(
                         .filter(|address| *address != 0)
                 })
                 .ok_or(Mf4Error::InvalidBlock("header list"))?;
-            collect_data_at(bytes, next, seen, output, max_data_bytes)?;
+            collect_data_at(source, next, seen, output)?;
         }
         other => {
             return Err(Mf4Error::UnsupportedDataBlock(
@@ -627,13 +736,21 @@ mod tests {
         let first = append(&mut bytes, b"##DT", &[], b"abc");
         let second = append(&mut bytes, b"##DV", &[], b"defg");
         let list = append(&mut bytes, b"##DL", &[0, first, second], &[]);
-        assert_eq!(collect_data(&bytes, list, 7).unwrap(), b"abcdefg");
+        let collect = |address, max_data_bytes| {
+            DataSource {
+                bytes: &bytes,
+                open_data_block: None,
+                max_data_bytes,
+            }
+            .collect(address)
+        };
+        assert_eq!(collect(list, 7).unwrap(), b"abcdefg");
         assert!(matches!(
-            collect_data(&bytes, list, 6),
+            collect(list, 6),
             Err(Mf4Error::DataLimitExceeded(6))
         ));
-        assert_eq!(collect_data(&bytes, first, 4).unwrap(), b"abc");
-        assert_eq!(collect_data(&bytes, second, 4).unwrap(), b"defg");
+        assert_eq!(collect(first, 4).unwrap(), b"abc");
+        assert_eq!(collect(second, 4).unwrap(), b"defg");
         assert!(matches!(
             checked_materialized_size(1, usize::MAX, 17),
             Err(Mf4Error::DataLimitExceeded(17))
@@ -653,6 +770,7 @@ mod tests {
             bit_count,
             flags: 0,
             invalidation_bit: 0,
+            data_link: 0,
             conversion: Conversion::default(),
             unit: String::new(),
         };
