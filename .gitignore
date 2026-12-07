@@ -3,7 +3,7 @@ node_modules
 .repos/
 
 # Output
-.wrangler
+.cloudflare
 /dist
 /packages/core/dist/
 /packages/core/src/wasm-bindgen/
