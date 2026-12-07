@@ -355,14 +355,32 @@ mod tests {
 
     #[test]
     fn opens_unfinalized_canedge_logs_with_virtual_source_channels() {
-        let (trace, document) = Document::parse(
-            include_bytes!("../../tests/fixtures/mf4/canedge-fw0109-unfinalized.mf4").to_vec(),
-            1024,
-            1 << 20,
-        )
-        .unwrap();
+        let mut bytes =
+            include_bytes!("../../tests/fixtures/mf4/canedge-fw0109-unfinalized.mf4").to_vec();
+        let mut append = |record_id: u8, record: &[u8]| {
+            bytes.push(record_id);
+            bytes.extend_from_slice(record);
+        };
+        // A CAN1_Rx_FD_DLC_over_8 frame: 48-bit time, ID, DLC 9 (12 bytes) and a 32-bit offset
+        // to its payload, the second value of its VLSD group.
+        let payload: Vec<u8> = (0x10..0x1c).collect();
+        append(72, &[0x80, 0x84, 0x1e, 0, 0, 0, 0x23, 0x01, 9, 4, 0, 0, 0]);
+        append(73, &0_u32.to_le_bytes());
+        append(73, &[&12_u32.to_le_bytes()[..], &payload].concat());
+        // CAN1_Errors and LIN1_Frame records, which are bus events rather than native signals.
+        append(84, &[0x80, 0x84, 0x1e, 0, 0, 0, 3]);
+        append(
+            128,
+            &[
+                0x80, 0x84, 0x1e, 0, 0, 0, 0x12, 0x88, 0, 0, 0, 0, 0, 0, 0, 0,
+            ],
+        );
+        // Power is cut after a CAN9_Rx_FD_DLC_over_8 frame, before its group's first payload.
+        append(40, &[0x80, 0x84, 0x1e, 0, 0, 0, 0x23, 0x01, 9, 0, 0, 0, 0]);
+        let (trace, document) = Document::parse(bytes, 1024, 1 << 20).unwrap();
 
-        // The per-group frame counts published with the sample: CAN1_Rx, CAN1_Rx_IDE, CAN9_Rx.
+        // The per-group frame counts published with the sample: CAN1_Rx, CAN1_Rx_IDE, CAN9_Rx;
+        // plus the appended CAN FD frame.
         let mut counts = BTreeMap::new();
         for frame in data_frames(&trace) {
             let id = frame.id.unwrap();
@@ -373,74 +391,22 @@ mod tests {
             if id.is_extended() {
                 assert_eq!(id.value(), 0x18ff_0010);
             } else {
-                assert!(matches!(id.value(), 0x100 | 0x101));
+                assert!(matches!(id.value(), 0x100 | 0x101 | 0x123));
             }
         }
         let rx = crate::trace::Direction::Rx;
         assert_eq!(
             counts.into_iter().collect::<Vec<_>>(),
             [
-                ((Some(1), false, rx), 1605),
+                ((Some(1), false, rx), 1605 + 1),
                 ((Some(1), true, rx), 518),
                 ((Some(9), false, rx), 320),
             ]
         );
-        assert!(document.signal_catalog().groups.is_empty());
-    }
-
-    #[test]
-    fn reads_canedge_fw0109_fd_frames_with_32_bit_vlsd_offsets() {
-        let mut bytes =
-            include_bytes!("../../tests/fixtures/mf4/canedge-fw0109-unfinalized.mf4").to_vec();
-        // Append one CAN1_Rx_FD_DLC_over_8 record (id 72, 13 bytes) with a 32-bit VLSD offset
-        // pointing to its payload in the paired VLSD group (id 73).
-        let payload: [u8; 12] = [
-            0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b,
-        ];
-        let mut frame_record = [0_u8; 13];
-        frame_record[..6].copy_from_slice(&2_000_000_u64.to_le_bytes()[..6]);
-        frame_record[6..8].copy_from_slice(&0x123_u16.to_le_bytes());
-        frame_record[8] = 9; // DLC 9 -> 12 bytes via FW 01.09 DataLength table
-        frame_record[9..13].copy_from_slice(&4_u32.to_le_bytes());
-        bytes.push(72);
-        bytes.extend_from_slice(&frame_record);
-        // Preceding 0-byte VLSD record places the payload at a non-zero offset (4) to check endianness.
-        bytes.push(73);
-        bytes.extend_from_slice(&0_u32.to_le_bytes());
-        bytes.push(73);
-        bytes.extend_from_slice(&(payload.len() as u32).to_le_bytes());
-        bytes.extend_from_slice(&payload);
-
-        let (trace, _) = Document::parse(bytes, 1024, 1 << 20).unwrap();
-        let last = data_frames(&trace).last().unwrap();
-        assert_eq!(trace.data_frame_count, 1605 + 518 + 320 + 1);
-        assert_eq!(last.id.unwrap().value(), 0x123);
-        assert!(!last.id.unwrap().is_extended());
-        assert!(last.is_fd);
-        assert_eq!(last.source.channel.map(|channel| channel.get()), Some(1));
-        assert_eq!(last.source.direction, crate::trace::Direction::Rx);
-        assert_eq!(trace.payload(last).unwrap(), payload);
-    }
-
-    #[test]
-    fn excludes_populated_bus_event_groups_from_native_signal_catalog() {
-        let mut bytes =
-            include_bytes!("../../tests/fixtures/mf4/canedge-fw0109-unfinalized.mf4").to_vec();
-        // Append one CAN1_Errors record (id 84, 7 bytes) and one LIN1_Frame record (id 128, 16 bytes).
-        let mut error_record = [0_u8; 7];
-        error_record[..6].copy_from_slice(&2_000_000_u64.to_le_bytes()[..6]);
-        error_record[6] = 3;
-        bytes.push(84);
-        bytes.extend_from_slice(&error_record);
-
-        let mut lin_record = [0_u8; 16];
-        lin_record[..6].copy_from_slice(&2_000_100_u64.to_le_bytes()[..6]);
-        lin_record[6] = 0x12; // LIN ID
-        lin_record[7] = 0x88; // DataLength=8, ReceivedDataByteCount=8
-        bytes.push(128);
-        bytes.extend_from_slice(&lin_record);
-
-        let (_, document) = Document::parse(bytes, 1024, 1 << 20).unwrap();
+        let fd = data_frames(&trace).last().unwrap();
+        assert!(fd.is_fd);
+        assert_eq!(fd.id.unwrap().value(), 0x123);
+        assert_eq!(trace.payload(fd).unwrap(), payload);
         assert!(document.signal_catalog().groups.is_empty());
     }
 
@@ -498,9 +464,20 @@ mod tests {
     #[test]
     fn rejects_unfinalized_files_needing_unsupported_recovery() {
         let original = include_bytes!("../../tests/fixtures/mf4/canedge-vlsd-unfinalized.mf4");
-        for (offset, flags) in [(60, 0x10_u16), (62, 0x01)] {
+        let with_flags = |offset: usize, flags: u16| {
             let mut bytes = original.to_vec();
             bytes[offset..offset + 2].copy_from_slice(&flags.to_le_bytes());
+            bytes
+        };
+        // The header comment was written after the open DT block, so its data cannot run to the
+        // end of the file.
+        let mut later_block = original.to_vec();
+        let address = later_block.len() as u64;
+        later_block[128..136].copy_from_slice(&address.to_le_bytes());
+        later_block.extend_from_slice(b"##MD\0\0\0\0");
+        later_block.extend_from_slice(&24_u64.to_le_bytes());
+        later_block.extend_from_slice(&0_u64.to_le_bytes());
+        for bytes in [with_flags(60, 0x10), with_flags(62, 0x01), later_block] {
             assert!(matches!(
                 Document::parse(bytes, 1024, 1 << 20),
                 Err(Mf4Error::UnsupportedUnfinalized)

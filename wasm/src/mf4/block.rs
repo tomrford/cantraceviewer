@@ -54,11 +54,6 @@ impl Conversion {
         self.kind == 0
     }
 
-    #[cfg(test)]
-    pub(super) fn new(kind: u8, values: Vec<f64>) -> Self {
-        Self { kind, values }
-    }
-
     pub(super) fn apply(&self, raw: f64) -> Option<f64> {
         match self.kind {
             0 => Some(raw),
@@ -212,7 +207,7 @@ pub(super) fn parse_index(bytes: &[u8], max_dbc_bytes: usize) -> Result<FileInde
         .flatten();
     let data_groups = parse_data_groups(bytes, header.link(0)?)?;
     let open_data_block = if unfinalized_flags & UNFINALIZED_LAST_DT_LENGTH != 0 {
-        last_data_block(bytes, &data_groups)?
+        open_data_block(bytes)?
     } else {
         None
     };
@@ -226,28 +221,29 @@ pub(super) fn parse_index(bytes: &[u8], max_dbc_bytes: usize) -> Result<FileInde
     })
 }
 
-/// The DT block written last, at the highest address any data group's data reaches.
-fn last_data_block(bytes: &[u8], data_groups: &[DataGroup]) -> Result<Option<u64>, Mf4Error> {
-    let mut last = None;
+/// The DT block written last, whose data runs to the end of the file. That holds only while no
+/// block the file links to was written after it.
+fn open_data_block(bytes: &[u8]) -> Result<Option<u64>, Mf4Error> {
+    let mut last_data = None;
+    let mut last_other = 0;
     let mut seen = BTreeSet::new();
-    for data_group in data_groups {
-        let mut pending = vec![data_group.data_address];
-        while let Some(address) = pending.pop() {
-            if address == 0 || !seen.insert(address) {
-                continue;
-            }
-            let block = read_block(bytes, address)?;
-            match block.id() {
-                b"##DT" => last = last.max(Some(address)),
-                b"##DL" | b"##HL" => {
-                    pending
-                        .extend((0..block.link_count).filter_map(|index| block.link(index).ok()));
-                }
-                _ => {}
-            }
+    let mut pending = vec![64];
+    while let Some(address) = pending.pop() {
+        if address == 0 || !seen.insert(address) {
+            continue;
         }
+        let block = read_block(bytes, address)?;
+        if block.id() == b"##DT" {
+            last_data = last_data.max(Some(address));
+        } else {
+            last_other = last_other.max(address);
+        }
+        pending.extend((0..block.link_count).filter_map(|index| block.link(index).ok()));
     }
-    Ok(last)
+    match last_data {
+        Some(data) if last_other > data => Err(Mf4Error::UnsupportedUnfinalized),
+        _ => Ok(last_data),
+    }
 }
 
 fn parse_data_groups(bytes: &[u8], first_address: u64) -> Result<Vec<DataGroup>, Mf4Error> {

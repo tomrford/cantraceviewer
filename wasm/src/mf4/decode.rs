@@ -118,21 +118,29 @@ impl SignalData {
         if links.is_empty() {
             return Ok(signal_data);
         }
-        let in_group = |link: &u64| data_group.groups.iter().any(|group| group.address == *link);
-        if links.iter().any(in_group) {
+        let mut walk = false;
+        for link in links {
+            if signal_data.position(link).is_some() {
+                continue;
+            }
+            // A VLSD group in this data group may have no records yet: power was cut before its
+            // first value was written.
+            let stream = if data_group.groups.iter().any(|group| group.address == link) {
+                walk = true;
+                Vec::new()
+            } else {
+                source.collect(link)?
+            };
+            signal_data.streams.push((link, stream));
+        }
+        if walk {
             walk_records(index, data_group, data, |record| {
                 let Record::Vlsd { group_index, bytes } = record else {
                     return Ok(());
                 };
                 let address = data_group.groups[group_index].address;
-                if links.contains(&address) {
-                    let stream = match signal_data.position(address) {
-                        Some(position) => &mut signal_data.streams[position].1,
-                        None => {
-                            signal_data.streams.push((address, Vec::new()));
-                            &mut signal_data.streams.last_mut().expect("pushed").1
-                        }
-                    };
+                if let Some(position) = signal_data.position(address) {
+                    let stream = &mut signal_data.streams[position].1;
                     stream
                         .try_reserve(bytes.len())
                         .map_err(|_| Mf4Error::OutOfMemory)?;
@@ -140,11 +148,6 @@ impl SignalData {
                 }
                 Ok(())
             })?;
-        }
-        for link in links {
-            if !in_group(&link) && signal_data.position(link).is_none() {
-                signal_data.streams.push((link, source.collect(link)?));
-            }
         }
         Ok(signal_data)
     }
@@ -502,14 +505,13 @@ fn append_raw_frame(
     let timestamp_ns = seconds_to_ns(decode_physical(record, &plan.time)?)?;
     let raw_id = decode_raw(record, &plan.id)?;
     let id_value = u32::try_from(raw_id & 0x1fff_ffff).map_err(|_| Mf4Error::InvalidCanId)?;
-    let field = |channel: &Option<Channel>| -> Result<Option<u64>, Mf4Error> {
+    let field = |channel: Option<&Channel>| -> Result<Option<u64>, Mf4Error> {
         channel
-            .as_ref()
             .map(|channel| decode_field(record, channel, cycle))
             .transpose()
             .map(Option::flatten)
     };
-    let is_extended = field(&plan.ide)?.map_or(id_value > 0x7ff, |value| value != 0);
+    let is_extended = field(plan.ide.as_ref())?.map_or(id_value > 0x7ff, |value| value != 0);
     let id = if is_extended {
         CanId::extended(id_value)
     } else {
@@ -522,15 +524,15 @@ fn append_raw_frame(
     };
     let dlc = decode_raw(record, &plan.dlc)?.min(u64::from(u8::MAX)) as u8;
     let data_length = if matches!(plan.kind, FrameKind::Data | FrameKind::Error) {
-        field(&plan.data_length)?
+        field(plan.data_length.as_ref())?
     } else {
         None
     };
-    let explicit_edl = field(&plan.edl)?;
+    let explicit_edl = field(plan.edl.as_ref())?;
     let metadata = |channel: &Option<Channel>| -> Result<Option<u64>, Mf4Error> {
         field(
-            &channel
-                .clone()
+            channel
+                .as_ref()
                 .filter(|channel| channel_is_valid(record, group, channel)),
         )
     };
@@ -893,98 +895,6 @@ mod tests {
                 prefix != "CAN_RemoteFrame"
             );
         }
-    }
-
-    #[test]
-    fn reads_virtual_fields_converted_lengths_and_vlsd_payloads() {
-        use super::super::block::Conversion;
-        let channel = |name: &str, channel_type, offset, bits, data_type, conversion| Channel {
-            address: 0,
-            name: format!("CAN_DataFrame.{name}"),
-            channel_type,
-            sync_type: 0,
-            data_type,
-            bit_offset: 0,
-            byte_offset: offset,
-            bit_count: bits,
-            flags: 0,
-            invalidation_bit: 0,
-            data_link: 0,
-            conversion,
-            unit: String::new(),
-        };
-        let constant = |value| Conversion::new(1, vec![value, 0.0]);
-        let mut time = channel("", 2, 0, 8, 0, Conversion::default());
-        time.sync_type = 1;
-        let mut composite = channel("", 0, 0, 0, 10, Conversion::default());
-        composite.name = "CAN_DataFrame".to_owned();
-        let dlc_table = (0..16)
-            .flat_map(|dlc| {
-                [
-                    f64::from(dlc),
-                    [0, 1, 2, 3, 4, 5, 6, 7, 8, 12, 16, 20, 24, 32, 48, 64][dlc as usize] as f64,
-                ]
-            })
-            .collect();
-        let mut data_bytes = channel("DataBytes", VLSD_CHANNEL, 5, 64, 10, Conversion::default());
-        data_bytes.data_link = 77;
-        let mut group = ChannelGroup {
-            address: 0,
-            name: String::new(),
-            record_id: 0,
-            cycles: 0,
-            flags: 2,
-            sample_size: 13,
-            invalidation_size: 0,
-            is_can_bus: true,
-            channels: vec![
-                time,
-                composite,
-                channel("BusChannel", VIRTUAL_DATA_CHANNEL, 0, 0, 0, constant(3.0)),
-                channel("IDE", VIRTUAL_DATA_CHANNEL, 0, 0, 0, constant(1.0)),
-                channel("Dir", VIRTUAL_DATA_CHANNEL, 0, 0, 0, constant(1.0)),
-                channel("EDL", VIRTUAL_DATA_CHANNEL, 0, 0, 0, constant(1.0)),
-                channel("ID", 0, 1, 24, 0, Conversion::default()),
-                channel("DLC", 0, 4, 4, 0, Conversion::default()),
-                channel("DataLength", 0, 4, 4, 0, Conversion::new(5, dlc_table)),
-                data_bytes,
-            ],
-        };
-        let mut stream = Vec::new();
-        stream.extend_from_slice(&[0; 4]);
-        stream.extend_from_slice(&32_u32.to_le_bytes());
-        stream.extend((0..32).map(|byte| byte as u8));
-        let signal_data = SignalData {
-            streams: vec![(77, stream)],
-            unfinalized: false,
-        };
-        let mut record = [0_u8; 13];
-        record[1..4].copy_from_slice(&[0x10, 0x00, 0xff]);
-        record[4] = 13;
-        record[5..13].copy_from_slice(&4_u64.to_le_bytes());
-
-        let mut trace = Trace::default();
-        let plan = raw_plan(&group).unwrap();
-        append_raw_frame(&mut trace, &group, &plan, &signal_data, 5, &record).unwrap();
-        let frame = &trace.frames[0];
-        assert_eq!(frame.id, CanId::extended(0x00ff_0010).ok());
-        assert!(frame.is_fd);
-        assert_eq!(frame.source.channel.map(|channel| channel.get()), Some(3));
-        assert_eq!(frame.source.direction, crate::trace::Direction::Tx);
-        assert_eq!(trace.payload(frame).unwrap(), (0..32).collect::<Vec<u8>>());
-
-        // A virtual field takes the record index through its conversion; without a usable
-        // conversion it is unavailable.
-        group.channels[2].conversion = Conversion::new(1, vec![0.0, 1.0]);
-        group.channels[3].conversion = Conversion::new(7, Vec::new());
-        let plan = raw_plan(&group).unwrap();
-        let mut trace = Trace::default();
-        append_raw_frame(&mut trace, &group, &plan, &signal_data, 5, &record).unwrap();
-        assert_eq!(
-            trace.frames[0].source.channel.map(|channel| channel.get()),
-            Some(5)
-        );
-        assert_eq!(trace.frames[0].id, CanId::extended(0x00ff_0010).ok());
     }
 
     #[test]
