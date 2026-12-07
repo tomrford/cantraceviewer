@@ -22,7 +22,7 @@ import {
 import { appStore, update } from '@/store/store';
 import { loadTraceFile } from '@/store/trace-file';
 
-// Replace only the browser Worker transport; exercise the published package and app stores.
+// Replace only the browser Worker transport; exercise the core package and app stores.
 const transport = vi.hoisted(() => ({ client: null as CanTraceClient | null }));
 vi.mock('cantraceviewer', async () => {
 	const pkg = await import('cantraceviewer/node');

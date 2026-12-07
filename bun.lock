@@ -7,7 +7,7 @@
       "dependencies": {
         "@base-ui/react": "^1.9.0",
         "@tanstack/react-virtual": "3.14.23",
-        "cantraceviewer": "0.3.0",
+        "cantraceviewer": "workspace:*",
         "chartgpu": "0.4.0",
         "class-variance-authority": "^0.7.1",
         "clsx": "^2.1.1",
@@ -462,7 +462,7 @@
 
     "caniuse-lite": ["caniuse-lite@1.0.30001826", "", {}, "sha512-wTB+9tIbLro/BCXwLuNV1meHE4L9dS6dArMDwgYfNBPMYScqClHyGunhkCSDtHhe/69Xl0sHlKgBVZ+fNsYtWA=="],
 
-    "cantraceviewer": ["cantraceviewer@0.3.0", "", {}, "sha512-j4CfxXAE8MXnnL7LcSsftF7RX7lj0JociPAjyJmtUlJeB+w1F6fvAV5Exj5ONBrIc09CTdY7RVQ8yo8bwqfZEQ=="],
+    "cantraceviewer": ["cantraceviewer@workspace:packages/core"],
 
     "cf": ["cf@1.0.0-rc.7", "", { "dependencies": { "@cloudflare/build-output-utils": "1.0.0-rc.6", "@cloudflare/config": "1.0.0-rc.5", "@cloudflare/runtime-types": "0.1.36", "blake3-wasm": "2.1.5", "miniflare": "5.20261127.1-beta" }, "bin": { "cf": "./bin/cf", "cloudflare": "./bin/cf" } }, "sha512-UE+XKdKo6ka2G/Du+B/ei6RyCBB3Tiy8170My9f8+0/ql52p4G1TOKHDLRYYTDmb4i1fNbYFkPkC6rUikLfxZg=="],
 

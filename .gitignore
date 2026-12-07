@@ -6,7 +6,6 @@ node_modules
 .cloudflare
 /dist
 /packages/core/dist/
-/packages/core/src/wasm-bindgen/
 /artifacts/
 
 # OS

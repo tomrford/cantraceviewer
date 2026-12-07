@@ -166,7 +166,7 @@ try {
 	);
 	assert.equal(installed.name, packageManifest.name);
 	assert.equal(installed.version, packageManifest.version);
-	execFileSync('bun', ['run', 'build'], { cwd: appRoot, stdio: 'inherit' });
+	execFileSync('bun', ['run', 'build:app'], { cwd: appRoot, stdio: 'inherit' });
 	assert.equal(await readFile(join(appRoot, 'dist/index.html'), 'utf8').then(Boolean), true);
 	const output = await readdir(join(appRoot, 'dist'), { recursive: true });
 	assert(
