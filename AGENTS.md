@@ -22,7 +22,7 @@ Keep build-generating commands serial within a checkout because they share outpu
 
 - `src/` contains the React app. `main.tsx` starts browser services and hydrates the shell; `server.tsx` renders it through `scripts/prerender.mjs` during the build.
 - `src/store/store.ts` owns the Zustand app store and derived-state update order. Domain actions write source state through `update()`; `derive.ts` computes the derived fields. Keep React subscriptions narrow and avoid duplicating this derivation in effects.
-- `packages/core/` contains the reusable package; its [README](packages/core/README.md) documents the public API and parser contracts. The app consumes the pinned registry version, so local Rust/package edits do not automatically change browser behaviour.
+- `packages/core/` contains the reusable package; its [README](packages/core/README.md) documents the public API and parser contracts. The app consumes the local workspace. Regenerate the checked-in bundle with `nix develop -c bun run wasm:build:release` after Rust changes and commit it with the source change.
 - `wasm/` contains the Rust parser and decoder.
 
 ## Tests

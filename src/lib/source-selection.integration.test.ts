@@ -5,7 +5,7 @@ import type { CanTraceClient } from 'cantraceviewer';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 
 const transport = vi.hoisted(() => ({ client: null as CanTraceClient | null }));
-// Exercise the app against the published package using its real Node worker transport.
+// Exercise the app against the core package using its real Node worker transport.
 vi.mock('cantraceviewer', async () => {
 	const pkg = await import('cantraceviewer/node');
 	return {
@@ -49,7 +49,7 @@ afterAll(async () => {
 	await transport.client?.close();
 });
 
-describe('published package app integration', () => {
+describe('core package app integration', () => {
 	it('keeps observed sources separate through selector, public search, decode and deletion', async () => {
 		expect(await loadTraceFile(await fixture('source-selection.asc'))).toBe(true);
 		await addDbcFiles([await fixture('source-selection.dbc')]);

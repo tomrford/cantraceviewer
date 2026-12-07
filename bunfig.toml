@@ -2,7 +2,6 @@
 exact = true
 linkWorkspacePackages = false
 minimumReleaseAge = 259200
-minimumReleaseAgeExcludes = ["cantraceviewer"]
 
 [fmt]
 useTabs = true

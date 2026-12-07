@@ -14,7 +14,7 @@ Trace files and decoded series stay in memory for the current browser session. S
 
 ## Development
 
-`bun run build` prerenders the app shell into `dist/index.html`, which the client hydrates. Rust code under `wasm/` compiles through wasm-bindgen into the published `cantraceviewer` package. This app uses an exact registry version of its browser client, which runs WASM work in a dedicated Worker, so local Rust or package edits do not change the app.
+`bun run build` prerenders the app shell into `dist/index.html`, which the client hydrates. The app loads the parser from `packages/core` in a dedicated Worker. The app build uses the checked-in WASM bundle, so deployment needs no Rust toolchain. After changing Rust, run `nix develop -c bun run wasm:build:release` and commit the generated WASM, JavaScript and declarations together.
 
 See the [core package README](packages/core/README.md) for its API, supported formats, parsing limits and lifecycle contracts.
 
@@ -27,13 +27,13 @@ nix develop -c bun install --frozen-lockfile
 nix develop -c bun run dev
 ```
 
-Run the full CI validation serially with one release WASM build:
+Run full CI validation, including a check that the committed bundle matches a fresh release build.
 
 ```sh
 nix develop -c bun run validate
 ```
 
-`package:validate` runs only the package release checks, including app checks against the packed tarball instead of the pinned registry version.
+`package:validate` runs only the package release checks, including an isolated app build against the packed tarball.
 
 Set `CI=true` for noninteractive dependency installation. Run build-generating commands serially within a checkout because they share generated WASM and package output directories.
 

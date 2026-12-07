@@ -1,0 +1,30 @@
+/* tslint:disable */
+/* eslint-disable */
+export const memory: WebAssembly.Memory;
+export const __wbg_dbc_free: (a: number, b: number) => void;
+export const __wbg_trace_free: (a: number, b: number) => void;
+export const dbc_catalog: (a: number) => [number, number, number];
+export const dbc_decodeSignal: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => [number, number, number, number];
+export const dbc_parse: (a: number, b: number) => [number, number, number];
+export const dbc_warnings: (a: number) => [number, number, number];
+export const trace_decodeMf4Signal: (a: number, b: number) => [number, number, number, number];
+export const trace_durationNs: (a: number) => [number, number];
+export const trace_hasRawFrames: (a: number) => number;
+export const trace_measurementStartMs: (a: number) => [number, number];
+export const trace_mf4Catalog: (a: number) => [number, number, number];
+export const trace_mf4EmbeddedDbcBytes: (a: number, b: number) => [number, number, number, number];
+export const trace_mf4EmbeddedDbcs: (a: number) => [number, number, number];
+export const trace_mf4Warnings: (a: number) => [number, number, number];
+export const trace_parseAsc: (a: number, b: number) => [number, number, number];
+export const trace_parseBlf: (a: number, b: number, c: number) => [number, number, number];
+export const trace_parseMf4: (a: number, b: number, c: number, d: number) => [number, number, number];
+export const trace_parseTrc: (a: number, b: number) => [number, number, number];
+export const trace_rawMessages: (a: number) => [number, number, number];
+export const trace_skippedLineCount: (a: number) => number;
+export const trace_validMessageCount: (a: number) => number;
+export const __wbindgen_malloc: (a: number, b: number) => number;
+export const __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
+export const __wbindgen_free: (a: number, b: number, c: number) => void;
+export const __wbindgen_externrefs: WebAssembly.Table;
+export const __externref_table_dealloc: (a: number) => void;
+export const __wbindgen_start: () => void;
