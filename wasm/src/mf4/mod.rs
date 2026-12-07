@@ -69,17 +69,15 @@ impl Document {
         let source = DataSource::new(&bytes, &index, max_data_bytes);
         let mut trace = parse_raw_trace(&source, &index)?;
         let mut signals = native_signals(&index);
-        if trace.data_frame_count == 0 && signals.is_empty() {
-            return Err(Mf4Error::NoPlottableData);
-        }
-
         let native = scan_native_records(&source, &index)?;
-        // Loggers such as the CANedge declare error and LIN groups for every bus, used or not.
         signals.retain(|signal| {
             native
                 .populated
                 .contains(&(signal.data_group_index, signal.group_index))
         });
+        if trace.data_frame_count == 0 && signals.is_empty() {
+            return Err(Mf4Error::NoPlottableData);
+        }
         let native_range = native.range;
         let raw_minimum = trace.frames.iter().map(|frame| frame.timestamp_ns).min();
         let (raw_time_offset_ns, time_offset_seconds) =
@@ -387,9 +385,83 @@ mod tests {
                 ((Some(9), false, rx), 320),
             ]
         );
-        // The logger declares error and LIN groups for each bus; none of them holds a record.
-        assert!(!native_signals(&document.index).is_empty());
         assert!(document.signal_catalog().groups.is_empty());
+    }
+
+    #[test]
+    fn reads_canedge_fw0109_fd_frames_with_32_bit_vlsd_offsets() {
+        let mut bytes =
+            include_bytes!("../../tests/fixtures/mf4/canedge-fw0109-unfinalized.mf4").to_vec();
+        // Append one CAN1_Rx_FD_DLC_over_8 record (id 72, 13 bytes) with a 32-bit VLSD offset
+        // pointing to its payload in the paired VLSD group (id 73).
+        let payload: [u8; 12] = [
+            0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b,
+        ];
+        let mut frame_record = [0_u8; 13];
+        frame_record[..6].copy_from_slice(&2_000_000_u64.to_le_bytes()[..6]);
+        frame_record[6..8].copy_from_slice(&0x123_u16.to_le_bytes());
+        frame_record[8] = 9; // DLC 9 -> 12 bytes via FW 01.09 DataLength table
+        frame_record[9..13].copy_from_slice(&4_u32.to_le_bytes());
+        bytes.push(72);
+        bytes.extend_from_slice(&frame_record);
+        // Preceding 0-byte VLSD record places the payload at a non-zero offset (4) to check endianness.
+        bytes.push(73);
+        bytes.extend_from_slice(&0_u32.to_le_bytes());
+        bytes.push(73);
+        bytes.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+        bytes.extend_from_slice(&payload);
+
+        let (trace, _) = Document::parse(bytes, 1024, 1 << 20).unwrap();
+        let last = data_frames(&trace).last().unwrap();
+        assert_eq!(trace.data_frame_count, 1605 + 518 + 320 + 1);
+        assert_eq!(last.id.unwrap().value(), 0x123);
+        assert!(!last.id.unwrap().is_extended());
+        assert!(last.is_fd);
+        assert_eq!(last.source.channel.map(|channel| channel.get()), Some(1));
+        assert_eq!(last.source.direction, crate::trace::Direction::Rx);
+        assert_eq!(trace.payload(last).unwrap(), payload);
+    }
+
+    #[test]
+    fn excludes_populated_bus_event_groups_from_native_signal_catalog() {
+        let mut bytes =
+            include_bytes!("../../tests/fixtures/mf4/canedge-fw0109-unfinalized.mf4").to_vec();
+        // Append one CAN1_Errors record (id 84, 7 bytes) and one LIN1_Frame record (id 128, 16 bytes).
+        let mut error_record = [0_u8; 7];
+        error_record[..6].copy_from_slice(&2_000_000_u64.to_le_bytes()[..6]);
+        error_record[6] = 3;
+        bytes.push(84);
+        bytes.extend_from_slice(&error_record);
+
+        let mut lin_record = [0_u8; 16];
+        lin_record[..6].copy_from_slice(&2_000_100_u64.to_le_bytes()[..6]);
+        lin_record[6] = 0x12; // LIN ID
+        lin_record[7] = 0x88; // DataLength=8, ReceivedDataByteCount=8
+        bytes.push(128);
+        bytes.extend_from_slice(&lin_record);
+
+        let (_, document) = Document::parse(bytes, 1024, 1 << 20).unwrap();
+        assert!(document.signal_catalog().groups.is_empty());
+    }
+
+    #[test]
+    fn hides_empty_native_groups_and_rejects_files_with_no_records() {
+        // Hybrid file whose decoded measurement group has 0 cycles: raw CAN frames still open,
+        // and the empty native group stays hidden.
+        let mut hybrid =
+            include_bytes!("../../tests/fixtures/mf4/hybrid-embedded-dbc.mf4").to_vec();
+        hybrid[9784..9792].copy_from_slice(&0_u64.to_le_bytes());
+        let (trace, document) = Document::parse(hybrid, 4096, 1 << 20).unwrap();
+        assert_eq!(trace.data_frame_count, 2);
+        assert!(document.signal_catalog().groups.is_empty());
+
+        // Decoded-only file whose sole measurement group has 0 cycles has nothing plottable.
+        let mut decoded = include_bytes!("../../tests/fixtures/mf4/decoded-channels.mf4").to_vec();
+        decoded[1520..1528].copy_from_slice(&0_u64.to_le_bytes());
+        assert!(matches!(
+            Document::parse(decoded, 1024, 1 << 20),
+            Err(Mf4Error::NoPlottableData)
+        ));
     }
 
     #[test]

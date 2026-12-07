@@ -9,6 +9,7 @@ const UNFINALIZED_SIGNATURE: &[u8] = b"UnFinMF ";
 const RECOVERABLE_UNFINALIZED_FLAGS: u16 = 0x01 | 0x02 | 0x04 | 0x08 | 0x20;
 const UNFINALIZED_LAST_DT_LENGTH: u16 = 0x04;
 const VLSD_GROUP_FLAG: u16 = 0x01;
+const BUS_EVENT_GROUP_FLAG: u16 = 0x02;
 
 #[derive(Clone, Debug)]
 pub(super) struct Channel {
@@ -98,6 +99,11 @@ impl ChannelGroup {
     /// channel of another group in the same data group points to.
     pub(super) fn is_vlsd(&self) -> bool {
         self.flags & VLSD_GROUP_FLAG != 0
+    }
+
+    /// A bus-event channel group holding raw bus frames or errors rather than decoded channels.
+    pub(super) fn is_bus_event(&self) -> bool {
+        self.flags & BUS_EVENT_GROUP_FLAG != 0
     }
 }
 

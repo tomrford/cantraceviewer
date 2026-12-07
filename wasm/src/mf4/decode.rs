@@ -17,11 +17,15 @@ pub(super) struct NativeSignal {
     pub(super) unit: String,
 }
 
+fn is_native_group(group: &ChannelGroup) -> bool {
+    !group.is_bus_event() && raw_plan(group).is_none() && master_channel(group).is_some()
+}
+
 pub(super) fn native_signals(index: &FileIndex) -> Vec<NativeSignal> {
     let mut signals = Vec::new();
     for (data_group_index, data_group) in index.data_groups.iter().enumerate() {
         for (group_index, group) in data_group.groups.iter().enumerate() {
-            if raw_plan(group).is_some() || master_channel(group).is_none() {
+            if !is_native_group(group) {
                 continue;
             }
             for channel in &group.channels {
@@ -255,24 +259,19 @@ pub(super) fn scan_native_records(
     let mut range: Option<(f64, f64)> = None;
     let mut populated = Vec::new();
     for (data_group_index, data_group) in index.data_groups.iter().enumerate() {
-        let is_raw: Vec<bool> = data_group
+        let is_native: Vec<bool> = data_group
             .groups
             .iter()
-            .map(|group| raw_plan(group).is_some())
-            .collect();
-        if data_group
-            .groups
-            .iter()
-            .zip(&is_raw)
-            .all(|(group, &is_raw)| {
-                is_raw
-                    || master_channel(group).is_none()
-                    || !group
-                        .channels
-                        .iter()
-                        .any(|channel| channel.channel_type == 0 && channel.is_numeric())
+            .map(|group| {
+                is_native_group(group)
+                    && group.channels.iter().any(|channel| {
+                        channel.channel_type == 0
+                            && channel.is_numeric()
+                            && !channel.name.is_empty()
+                    })
             })
-        {
+            .collect();
+        if !is_native.iter().any(|&native| native) {
             continue;
         }
         let data = source.collect(data_group.data_address)?;
@@ -285,7 +284,7 @@ pub(super) fn scan_native_records(
             else {
                 return Ok(());
             };
-            if is_raw[group_index] {
+            if !is_native[group_index] {
                 return Ok(());
             }
             let group = &data_group.groups[group_index];
@@ -450,7 +449,7 @@ struct RawPlan {
 }
 
 fn raw_plan(group: &ChannelGroup) -> Option<RawPlan> {
-    if group.flags & 0x0002 == 0 && !group.is_can_bus {
+    if !group.is_bus_event() && !group.is_can_bus {
         return None;
     }
     let kind = group
@@ -740,15 +739,22 @@ fn decode_bytes<'a>(
                 .ok_or(Mf4Error::InvalidRecord)
         }
         // The record holds the value's offset into the channel's signal data, as a little-endian
-        // u64 whatever the value's data type.
+        // unsigned integer of `bit_count` bits whatever the value's data type.
         VLSD_CHANNEL => {
-            if signal_data.position(channel.data_link).is_none() {
+            if signal_data.position(channel.data_link).is_none()
+                || channel.bit_count == 0
+                || channel.bit_count > 64
+                || !channel.bit_count.is_multiple_of(8)
+            {
                 return Err(unsupported());
             }
+            let offset_bytes = (channel.bit_count / 8) as usize;
             let offset = record
-                .get(start..start.saturating_add(8))
-                .ok_or(Mf4Error::InvalidRecord)?;
-            let offset = u64::from_le_bytes(offset.try_into().expect("eight bytes"));
+                .get(start..start.saturating_add(offset_bytes))
+                .ok_or(Mf4Error::InvalidRecord)?
+                .iter()
+                .rev()
+                .fold(0u64, |value, byte| (value << 8) | u64::from(*byte));
             let Some(value) = signal_data.value(channel, offset)? else {
                 return Ok(None);
             };
