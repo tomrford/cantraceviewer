@@ -11,8 +11,8 @@ use crate::trace::Trace;
 
 use block::{DataSource, FileIndex, is_arxml_attachment, is_dbc_attachment, parse_index};
 use decode::{
-    NativeSignal, decode_native_signal, duration_ns, native_signals, native_time_range,
-    parse_raw_trace,
+    NativeSignal, decode_native_signal, duration_ns, native_signals, parse_raw_trace,
+    scan_native_records,
 };
 pub(crate) use error::Mf4Error;
 
@@ -68,12 +68,19 @@ impl Document {
         let index = parse_index(&bytes, max_dbc_bytes)?;
         let source = DataSource::new(&bytes, &index, max_data_bytes);
         let mut trace = parse_raw_trace(&source, &index)?;
-        let signals = native_signals(&index);
+        let mut signals = native_signals(&index);
         if trace.data_frame_count == 0 && signals.is_empty() {
             return Err(Mf4Error::NoPlottableData);
         }
 
-        let native_range = native_time_range(&source, &index)?;
+        let native = scan_native_records(&source, &index)?;
+        // Loggers such as the CANedge declare error and LIN groups for every bus, used or not.
+        signals.retain(|signal| {
+            native
+                .populated
+                .contains(&(signal.data_group_index, signal.group_index))
+        });
+        let native_range = native.range;
         let raw_minimum = trace.frames.iter().map(|frame| frame.timestamp_ns).min();
         let (raw_time_offset_ns, time_offset_seconds) =
             time_offsets(raw_minimum, native_range.map(|(minimum, _)| minimum))?;
@@ -350,7 +357,7 @@ mod tests {
 
     #[test]
     fn opens_unfinalized_canedge_logs_with_virtual_source_channels() {
-        let (trace, _) = Document::parse(
+        let (trace, document) = Document::parse(
             include_bytes!("../../tests/fixtures/mf4/canedge-fw0109-unfinalized.mf4").to_vec(),
             1024,
             1 << 20,
@@ -380,6 +387,9 @@ mod tests {
                 ((Some(9), false, rx), 320),
             ]
         );
+        // The logger declares error and LIN groups for each bus; none of them holds a record.
+        assert!(!native_signals(&document.index).is_empty());
+        assert!(document.signal_catalog().groups.is_empty());
     }
 
     #[test]

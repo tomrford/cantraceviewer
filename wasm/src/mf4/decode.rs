@@ -241,12 +241,20 @@ pub(super) fn decode_native_signal(
     Ok(times)
 }
 
-pub(super) fn native_time_range(
+pub(super) struct NativeScan {
+    /// Earliest and latest master timestamps, in seconds, across all native records.
+    pub(super) range: Option<(f64, f64)>,
+    /// `(data group, channel group)` pairs holding at least one record with a valid timestamp.
+    pub(super) populated: Vec<(usize, usize)>,
+}
+
+pub(super) fn scan_native_records(
     source: &DataSource<'_>,
     index: &FileIndex,
-) -> Result<Option<(f64, f64)>, Mf4Error> {
+) -> Result<NativeScan, Mf4Error> {
     let mut range: Option<(f64, f64)> = None;
-    for data_group in &index.data_groups {
+    let mut populated = Vec::new();
+    for (data_group_index, data_group) in index.data_groups.iter().enumerate() {
         let is_raw: Vec<bool> = data_group
             .groups
             .iter()
@@ -293,10 +301,13 @@ pub(super) fn native_time_range(
                     (minimum.min(timestamp), maximum.max(timestamp))
                 }));
             }
+            if timestamp.is_finite() && !populated.contains(&(data_group_index, group_index)) {
+                populated.push((data_group_index, group_index));
+            }
             Ok(())
         })?;
     }
-    Ok(range)
+    Ok(NativeScan { range, populated })
 }
 
 pub(super) fn duration_ns(seconds: f64) -> Result<u64, Mf4Error> {
