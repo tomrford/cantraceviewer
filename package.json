@@ -12,7 +12,7 @@
 		"workerd"
 	],
 	"engines": {
-		"node": ">=22.18"
+		"node": ">=26.13"
 	},
 	"scripts": {
 		"package:build": "bun run wasm:build:release && bun --filter cantraceviewer build",
