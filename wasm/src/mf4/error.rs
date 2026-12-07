@@ -34,7 +34,7 @@ impl fmt::Display for Mf4Error {
                 )
             }
             Self::UnsupportedUnfinalized => formatter.write_str(
-                "unfinalized MDF4 files are not supported; finalize the recording before opening it",
+                "unfinalized MDF4 file needs recovery steps that are not supported; finalize the recording before opening it",
             ),
             Self::Truncated(section) => write!(formatter, "truncated MDF4 {section}"),
             Self::InvalidBlock(block) => write!(formatter, "invalid MDF4 {block} block"),

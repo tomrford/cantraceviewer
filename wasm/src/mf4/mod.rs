@@ -9,7 +9,7 @@ use serde::Serialize;
 
 use crate::trace::Trace;
 
-use block::{FileIndex, is_arxml_attachment, is_dbc_attachment, parse_index};
+use block::{DataSource, FileIndex, is_arxml_attachment, is_dbc_attachment, parse_index};
 use decode::{
     NativeSignal, decode_native_signal, duration_ns, native_signals, native_time_range,
     parse_raw_trace,
@@ -66,13 +66,14 @@ impl Document {
         max_data_bytes: usize,
     ) -> Result<(Trace, Self), Mf4Error> {
         let index = parse_index(&bytes, max_dbc_bytes)?;
-        let mut trace = parse_raw_trace(&bytes, &index, max_data_bytes)?;
+        let source = DataSource::new(&bytes, &index, max_data_bytes);
+        let mut trace = parse_raw_trace(&source, &index)?;
         let signals = native_signals(&index);
         if trace.data_frame_count == 0 && signals.is_empty() {
             return Err(Mf4Error::NoPlottableData);
         }
 
-        let native_range = native_time_range(&bytes, &index, max_data_bytes)?;
+        let native_range = native_time_range(&source, &index)?;
         let raw_minimum = trace.frames.iter().map(|frame| frame.timestamp_ns).min();
         let (raw_time_offset_ns, time_offset_seconds) =
             time_offsets(raw_minimum, native_range.map(|(minimum, _)| minimum))?;
@@ -141,12 +142,11 @@ impl Document {
 
     pub(crate) fn decode_signal(&self, signal_id: u32) -> Result<Vec<f64>, Mf4Error> {
         decode_native_signal(
-            &self.bytes,
+            &DataSource::new(&self.bytes, &self.index, self.max_data_bytes),
             &self.index,
             &self.signals,
             signal_id,
             self.time_offset_seconds,
-            self.max_data_bytes,
         )
     }
 }
@@ -341,10 +341,97 @@ mod tests {
         assert_eq!(compressed.payloads, [1, 2, 3, 4]);
     }
 
+    fn data_frames(trace: &Trace) -> impl Iterator<Item = &Frame> {
+        trace
+            .frames
+            .iter()
+            .filter(|frame| frame.kind == crate::trace::FrameKind::Data)
+    }
+
+    #[test]
+    fn opens_unfinalized_canedge_logs_with_virtual_source_channels() {
+        let (trace, _) = Document::parse(
+            include_bytes!("../../tests/fixtures/mf4/canedge-fw0109-unfinalized.mf4").to_vec(),
+            1024,
+            1 << 20,
+        )
+        .unwrap();
+
+        // The per-group frame counts published with the sample: CAN1_Rx, CAN1_Rx_IDE, CAN9_Rx.
+        let mut counts = BTreeMap::new();
+        for frame in data_frames(&trace) {
+            let id = frame.id.unwrap();
+            let channel = frame.source.channel.map(|channel| channel.get());
+            *counts
+                .entry((channel, id.is_extended(), frame.source.direction))
+                .or_insert(0) += 1;
+            if id.is_extended() {
+                assert_eq!(id.value(), 0x18ff_0010);
+            } else {
+                assert!(matches!(id.value(), 0x100 | 0x101));
+            }
+        }
+        let rx = crate::trace::Direction::Rx;
+        assert_eq!(
+            counts.into_iter().collect::<Vec<_>>(),
+            [
+                ((Some(1), false, rx), 1605),
+                ((Some(1), true, rx), 518),
+                ((Some(9), false, rx), 320),
+            ]
+        );
+    }
+
+    #[test]
+    fn reads_canedge_payloads_from_a_vlsd_channel_group() {
+        let (trace, _) = Document::parse(
+            include_bytes!("../../tests/fixtures/mf4/canedge-vlsd-unfinalized.mf4").to_vec(),
+            1024,
+            1 << 20,
+        )
+        .unwrap();
+
+        assert_eq!(trace.data_frame_count, 1815);
+        let first = data_frames(&trace).next().unwrap();
+        assert_eq!(first.id.unwrap().value(), 0x0cf0_0300);
+        assert_eq!(
+            trace.payload(first).unwrap(),
+            [0xff, 0xfe, 0x00, 0xff, 0xff, 0xff, 0x00, 0xff]
+        );
+        let last = data_frames(&trace).last().unwrap();
+        assert_eq!(trace.payload(last).unwrap().len(), 8);
+    }
+
+    #[test]
+    fn drops_incomplete_records_at_the_end_of_an_unfinalized_file() {
+        let bytes = include_bytes!("../../tests/fixtures/mf4/canedge-vlsd-unfinalized.mf4");
+        // The file ends with a frame record (1 + 22 bytes) and then its payload (1 + 4 + 8 bytes).
+        for (cut, frames) in [(3, 1814), (13, 1814), (14, 1814), (16, 1814), (37, 1813)] {
+            let (trace, _) =
+                Document::parse(bytes[..bytes.len() - cut].to_vec(), 1024, 1 << 20).unwrap();
+            assert_eq!(trace.data_frame_count, frames, "cut {cut}");
+        }
+    }
+
+    #[test]
+    fn rejects_unfinalized_files_needing_unsupported_recovery() {
+        let original = include_bytes!("../../tests/fixtures/mf4/canedge-vlsd-unfinalized.mf4");
+        for (offset, flags) in [(60, 0x10_u16), (62, 0x01)] {
+            let mut bytes = original.to_vec();
+            bytes[offset..offset + 2].copy_from_slice(&flags.to_le_bytes());
+            assert!(matches!(
+                Document::parse(bytes, 1024, 1 << 20),
+                Err(Mf4Error::UnsupportedUnfinalized)
+            ));
+        }
+    }
+
     #[test]
     fn reports_embedded_arxml_as_separate_unsupported_work() {
         let index = FileIndex {
             measurement_start_ms: None,
+            unfinalized: false,
+            open_data_block: None,
             data_groups: Vec::new(),
             attachments: vec![Attachment {
                 name: "network.arxml".to_owned(),

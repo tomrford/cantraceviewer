@@ -1,7 +1,10 @@
 use crate::trace::{CanId, Frame, FrameKind, Trace, fd_payload_length_from_dlc};
 
 use super::Mf4Error;
-use super::block::{Channel, ChannelGroup, DataGroup, FileIndex, collect_data};
+use super::block::{Channel, ChannelGroup, DataGroup, DataSource, FileIndex};
+
+const VLSD_CHANNEL: u8 = 1;
+const VIRTUAL_DATA_CHANNEL: u8 = 6;
 
 #[derive(Clone, Debug)]
 pub(super) struct NativeSignal {
@@ -44,9 +47,8 @@ pub(super) fn native_signals(index: &FileIndex) -> Vec<NativeSignal> {
 }
 
 pub(super) fn parse_raw_trace(
-    bytes: &[u8],
+    source: &DataSource<'_>,
     index: &FileIndex,
-    max_data_bytes: usize,
 ) -> Result<Trace, Mf4Error> {
     let mut trace = Trace {
         measurement_start_ms: index.measurement_start_ms,
@@ -58,25 +60,129 @@ pub(super) fn parse_raw_trace(
         if plans.iter().all(Option::is_none) {
             continue;
         }
-        let data = collect_data(bytes, data_group.data_address, max_data_bytes)?;
-        walk_records(data_group, &data, |group_index, record| {
+        let data = source.collect(data_group.data_address)?;
+        let signal_data = SignalData::collect(source, index, data_group, &data, &plans)?;
+        walk_records(index, data_group, &data, |record| {
+            let Record::Fixed {
+                group_index,
+                cycle,
+                bytes,
+            } = record
+            else {
+                return Ok(());
+            };
             let Some(plan) = plans[group_index].as_ref() else {
                 return Ok(());
             };
-            append_raw_frame(&mut trace, &data_group.groups[group_index], plan, record)
+            let group = &data_group.groups[group_index];
+            append_raw_frame(&mut trace, group, plan, &signal_data, cycle, bytes)
         })?;
     }
 
     Ok(trace)
 }
 
+/// Variable-length payload streams, keyed by the address a VLSD channel's data link names: a VLSD
+/// channel group in the same data group, or a signal data block chain. Each value in a stream is a
+/// 32-bit little-endian length followed by that many bytes; a record holds the value's offset.
+#[derive(Default)]
+struct SignalData {
+    streams: Vec<(u64, Vec<u8>)>,
+    /// An unfinalized file may end between a record and the value it points to.
+    unfinalized: bool,
+}
+
+impl SignalData {
+    fn collect(
+        source: &DataSource<'_>,
+        index: &FileIndex,
+        data_group: &DataGroup,
+        data: &[u8],
+        plans: &[Option<RawPlan>],
+    ) -> Result<Self, Mf4Error> {
+        let links: Vec<u64> = plans
+            .iter()
+            .flatten()
+            .filter_map(|plan| plan.data_bytes.as_ref())
+            .filter(|channel| channel.channel_type == VLSD_CHANNEL && channel.data_link != 0)
+            .map(|channel| channel.data_link)
+            .collect();
+        let mut signal_data = Self {
+            unfinalized: index.unfinalized,
+            ..Self::default()
+        };
+        if links.is_empty() {
+            return Ok(signal_data);
+        }
+        let in_group = |link: &u64| data_group.groups.iter().any(|group| group.address == *link);
+        if links.iter().any(in_group) {
+            walk_records(index, data_group, data, |record| {
+                let Record::Vlsd { group_index, bytes } = record else {
+                    return Ok(());
+                };
+                let address = data_group.groups[group_index].address;
+                if links.contains(&address) {
+                    let stream = match signal_data.position(address) {
+                        Some(position) => &mut signal_data.streams[position].1,
+                        None => {
+                            signal_data.streams.push((address, Vec::new()));
+                            &mut signal_data.streams.last_mut().expect("pushed").1
+                        }
+                    };
+                    stream
+                        .try_reserve(bytes.len())
+                        .map_err(|_| Mf4Error::OutOfMemory)?;
+                    stream.extend_from_slice(bytes);
+                }
+                Ok(())
+            })?;
+        }
+        for link in links {
+            if !in_group(&link) && signal_data.position(link).is_none() {
+                signal_data.streams.push((link, source.collect(link)?));
+            }
+        }
+        Ok(signal_data)
+    }
+
+    fn position(&self, link: u64) -> Option<usize> {
+        self.streams
+            .iter()
+            .position(|(address, _)| *address == link)
+    }
+
+    fn stream(&self, link: u64) -> Option<&[u8]> {
+        self.position(link)
+            .map(|position| &self.streams[position].1[..])
+    }
+
+    /// The value at `offset`, or `None` when an unfinalized file ends before it was written.
+    fn value(&self, channel: &Channel, offset: u64) -> Result<Option<&[u8]>, Mf4Error> {
+        let stream = self
+            .stream(channel.data_link)
+            .ok_or_else(|| Mf4Error::UnsupportedChannel(channel.name.clone()))?;
+        let offset = usize::try_from(offset).map_err(|_| Mf4Error::InvalidRecord)?;
+        if self.unfinalized && offset >= stream.len() {
+            return Ok(None);
+        }
+        let length = stream
+            .get(offset..offset.saturating_add(4))
+            .ok_or(Mf4Error::InvalidRecord)?;
+        let length = usize::try_from(u32::from_le_bytes(length.try_into().expect("four bytes")))
+            .map_err(|_| Mf4Error::InvalidRecord)?;
+        stream
+            .get(offset + 4..(offset + 4).saturating_add(length))
+            .map(Some)
+            .ok_or(Mf4Error::InvalidRecord)
+    }
+}
+
 pub(super) fn decode_native_signal(
-    bytes: &[u8],
+    source: &DataSource<'_>,
     index: &FileIndex,
     signals: &[NativeSignal],
     signal_id: u32,
     time_offset_seconds: f64,
-    max_data_bytes: usize,
 ) -> Result<Vec<f64>, Mf4Error> {
     let signal = signals
         .iter()
@@ -96,10 +202,18 @@ pub(super) fn decode_native_signal(
         .find(|channel| channel.address == signal.channel_address)
         .ok_or(Mf4Error::SignalNotFound)?;
     let master = master_channel(group).ok_or(Mf4Error::SignalNotFound)?;
-    let data = collect_data(bytes, data_group.data_address, max_data_bytes)?;
+    let data = source.collect(data_group.data_address)?;
     let mut times = Vec::new();
     let mut values = Vec::new();
-    walk_records(data_group, &data, |group_index, record| {
+    walk_records(index, data_group, &data, |record| {
+        let Record::Fixed {
+            group_index,
+            bytes: record,
+            ..
+        } = record
+        else {
+            return Ok(());
+        };
         if group_index != signal.group_index
             || !channel_is_valid(record, group, master)
             || !channel_is_valid(record, group, channel)
@@ -128,9 +242,8 @@ pub(super) fn decode_native_signal(
 }
 
 pub(super) fn native_time_range(
-    bytes: &[u8],
+    source: &DataSource<'_>,
     index: &FileIndex,
-    max_data_bytes: usize,
 ) -> Result<Option<(f64, f64)>, Mf4Error> {
     let mut range: Option<(f64, f64)> = None;
     for data_group in &index.data_groups {
@@ -154,8 +267,16 @@ pub(super) fn native_time_range(
         {
             continue;
         }
-        let data = collect_data(bytes, data_group.data_address, max_data_bytes)?;
-        walk_records(data_group, &data, |group_index, record| {
+        let data = source.collect(data_group.data_address)?;
+        walk_records(index, data_group, &data, |record| {
+            let Record::Fixed {
+                group_index,
+                bytes: record,
+                ..
+            } = record
+            else {
+                return Ok(());
+            };
             if is_raw[group_index] {
                 return Ok(());
             }
@@ -182,24 +303,39 @@ pub(super) fn duration_ns(seconds: f64) -> Result<u64, Mf4Error> {
     seconds_to_ns(seconds)
 }
 
-type RecordVisitor<'a> = &'a mut dyn FnMut(usize, &[u8]) -> Result<(), Mf4Error>;
-
-fn walk_records(
-    data_group: &DataGroup,
-    data: &[u8],
-    mut visit: impl FnMut(usize, &[u8]) -> Result<(), Mf4Error>,
-) -> Result<(), Mf4Error> {
-    walk_records_dyn(data_group, data, &mut visit)
+enum Record<'a> {
+    /// A fixed-length record and its zero-based index within its channel group.
+    Fixed {
+        group_index: usize,
+        cycle: u64,
+        bytes: &'a [u8],
+    },
+    /// A VLSD channel group record: the value's 32-bit length followed by its bytes.
+    Vlsd { group_index: usize, bytes: &'a [u8] },
 }
 
+type RecordVisitor<'a> = &'a mut dyn FnMut(Record<'_>) -> Result<(), Mf4Error>;
+
+fn walk_records(
+    index: &FileIndex,
+    data_group: &DataGroup,
+    data: &[u8],
+    mut visit: impl FnMut(Record<'_>) -> Result<(), Mf4Error>,
+) -> Result<(), Mf4Error> {
+    walk_records_dyn(index.unfinalized, data_group, data, &mut visit)
+}
+
+/// Walks a data group's records. An unfinalized file's cycle counters are stale and its last
+/// record may be cut short, so the records present are read and an incomplete tail is dropped.
 fn walk_records_dyn(
+    unfinalized: bool,
     data_group: &DataGroup,
     data: &[u8],
     visit: RecordVisitor<'_>,
 ) -> Result<(), Mf4Error> {
     match data_group.record_id_size {
         0 => {
-            if data_group.groups.len() != 1 {
+            if data_group.groups.len() != 1 || data_group.groups[0].is_vlsd() {
                 return Err(Mf4Error::InvalidRecord);
             }
             let group = &data_group.groups[0];
@@ -208,21 +344,30 @@ fn walk_records_dyn(
                 return Ok(());
             }
             let available = data.len() / size;
-            let count = group.cycles.min(available);
-            if count < group.cycles {
+            let count = if unfinalized {
+                available
+            } else {
+                group.cycles.min(available)
+            };
+            if count < group.cycles && !unfinalized {
                 return Err(Mf4Error::InvalidRecord);
             }
-            for record in data[..count * size].chunks_exact(size) {
-                visit(0, record)?;
+            for (cycle, record) in data[..count * size].chunks_exact(size).enumerate() {
+                visit(Record::Fixed {
+                    group_index: 0,
+                    cycle: cycle as u64,
+                    bytes: record,
+                })?;
             }
         }
         id_size @ (1 | 2 | 4 | 8) => {
             let id_size = usize::from(id_size);
+            let mut cycles = vec![0u64; data_group.groups.len()];
             let mut position = 0;
             while position < data.len() {
-                let id_bytes = data
-                    .get(position..position + id_size)
-                    .ok_or(Mf4Error::InvalidRecord)?;
+                let Some(id_bytes) = data.get(position..position + id_size) else {
+                    return truncated_tail(unfinalized);
+                };
                 let record_id = id_bytes
                     .iter()
                     .enumerate()
@@ -236,17 +381,47 @@ fn walk_records_dyn(
                     .enumerate()
                     .find(|(_, group)| group.record_id == record_id)
                     .ok_or(Mf4Error::InvalidRecord)?;
-                let size = group.record_size().ok_or(Mf4Error::InvalidRecord)?;
-                let record = data
-                    .get(position..position + size)
-                    .ok_or(Mf4Error::InvalidRecord)?;
-                visit(group_index, record)?;
+                let size = if group.is_vlsd() {
+                    let Some(length) = data.get(position..position + 4) else {
+                        return truncated_tail(unfinalized);
+                    };
+                    usize::try_from(u32::from_le_bytes(length.try_into().expect("four bytes")))
+                        .ok()
+                        .and_then(|length| length.checked_add(4))
+                        .ok_or(Mf4Error::InvalidRecord)?
+                } else {
+                    group.record_size().ok_or(Mf4Error::InvalidRecord)?
+                };
+                let Some(bytes) = position
+                    .checked_add(size)
+                    .and_then(|end| data.get(position..end))
+                else {
+                    return truncated_tail(unfinalized);
+                };
+                if group.is_vlsd() {
+                    visit(Record::Vlsd { group_index, bytes })?;
+                } else {
+                    visit(Record::Fixed {
+                        group_index,
+                        cycle: cycles[group_index],
+                        bytes,
+                    })?;
+                    cycles[group_index] += 1;
+                }
                 position += size;
             }
         }
         size => return Err(Mf4Error::UnsupportedRecordIdSize(size)),
     }
     Ok(())
+}
+
+fn truncated_tail(unfinalized: bool) -> Result<(), Mf4Error> {
+    if unfinalized {
+        Ok(())
+    } else {
+        Err(Mf4Error::InvalidRecord)
+    }
 }
 
 #[derive(Clone)]
@@ -307,6 +482,8 @@ fn append_raw_frame(
     trace: &mut Trace,
     group: &ChannelGroup,
     plan: &RawPlan,
+    signal_data: &SignalData,
+    cycle: u64,
     record: &[u8],
 ) -> Result<(), Mf4Error> {
     if !channel_is_valid(record, group, &plan.time) {
@@ -315,12 +492,14 @@ fn append_raw_frame(
     let timestamp_ns = seconds_to_ns(decode_physical(record, &plan.time)?)?;
     let raw_id = decode_raw(record, &plan.id)?;
     let id_value = u32::try_from(raw_id & 0x1fff_ffff).map_err(|_| Mf4Error::InvalidCanId)?;
-    let is_extended = plan
-        .ide
-        .as_ref()
-        .map(|channel| decode_raw(record, channel).map(|value| value != 0))
-        .transpose()?
-        .unwrap_or(id_value > 0x7ff);
+    let field = |channel: &Option<Channel>| -> Result<Option<u64>, Mf4Error> {
+        channel
+            .as_ref()
+            .map(|channel| decode_field(record, channel, cycle))
+            .transpose()
+            .map(Option::flatten)
+    };
+    let is_extended = field(&plan.ide)?.map_or(id_value > 0x7ff, |value| value != 0);
     let id = if is_extended {
         CanId::extended(id_value)
     } else {
@@ -333,24 +512,17 @@ fn append_raw_frame(
     };
     let dlc = decode_raw(record, &plan.dlc)?.min(u64::from(u8::MAX)) as u8;
     let data_length = if matches!(plan.kind, FrameKind::Data | FrameKind::Error) {
-        plan.data_length
-            .as_ref()
-            .map(|channel| decode_raw(record, channel))
-            .transpose()?
+        field(&plan.data_length)?
     } else {
         None
     };
-    let explicit_edl = plan
-        .edl
-        .as_ref()
-        .map(|channel| decode_raw(record, channel))
-        .transpose()?;
+    let explicit_edl = field(&plan.edl)?;
     let metadata = |channel: &Option<Channel>| -> Result<Option<u64>, Mf4Error> {
-        channel
-            .as_ref()
-            .filter(|channel| channel_is_valid(record, group, channel))
-            .map(|channel| decode_raw(record, channel))
-            .transpose()
+        field(
+            &channel
+                .clone()
+                .filter(|channel| channel_is_valid(record, group, channel)),
+        )
     };
     let source = crate::trace::RawSource {
         channel: metadata(&plan.bus)?
@@ -377,7 +549,9 @@ fn append_raw_frame(
         let payload_len = payload_length(data_length, dlc, frame.is_fd)?;
         if payload_len > 0 {
             let channel = plan.data_bytes.as_ref().ok_or(Mf4Error::InvalidRecord)?;
-            let payload = decode_bytes(record, channel, payload_len)?;
+            let Some(payload) = decode_bytes(record, channel, signal_data, payload_len)? else {
+                return Ok(());
+            };
             frame.payload_offset = u32::try_from(trace.payloads.len())
                 .map_err(|_| Mf4Error::PayloadStorageTooLarge)?;
             frame.payload_len = payload_len as u8;
@@ -507,24 +681,70 @@ fn numeric_bytes<'a>(record: &'a [u8], channel: &Channel) -> Result<&'a [u8], Mf
         .ok_or(Mf4Error::InvalidRecord)
 }
 
+/// The integer value of a frame field. A field with a supported conversion reads its physical
+/// value: loggers that split groups by bus and frame type store the bus, IDE and direction as
+/// virtual channels, whose raw value is the record index and whose conversion gives the constant.
+/// A virtual field without a usable conversion is unavailable.
+fn decode_field(record: &[u8], channel: &Channel, cycle: u64) -> Result<Option<u64>, Mf4Error> {
+    let is_virtual = channel.channel_type == VIRTUAL_DATA_CHANNEL;
+    let raw = if is_virtual {
+        cycle
+    } else {
+        decode_raw(record, channel)?
+    };
+    if channel.conversion.is_identity() {
+        return Ok(Some(raw));
+    }
+    if !channel.conversion.is_supported() {
+        return Ok((!is_virtual).then_some(raw));
+    }
+    Ok(channel
+        .conversion
+        .apply(raw as f64)
+        .map(f64::round)
+        .filter(|value| *value >= 0.0 && *value <= u64::MAX as f64)
+        .map(|value| value as u64))
+}
+
+/// The payload bytes, or `None` when an unfinalized file ends before they were written.
 fn decode_bytes<'a>(
     record: &'a [u8],
     channel: &Channel,
+    signal_data: &'a SignalData,
     length: usize,
-) -> Result<&'a [u8], Mf4Error> {
-    // Only fixed-length byte arrays hold the payload in the record; a variable-length channel
-    // holds an offset into separate signal data, which is not read.
-    if channel.channel_type != 0
-        || channel.data_type != 10
-        || channel.bit_offset != 0
-        || length > channel.bit_count as usize / 8
-    {
-        return Err(Mf4Error::UnsupportedChannel(channel.name.clone()));
+) -> Result<Option<&'a [u8]>, Mf4Error> {
+    let unsupported = || Mf4Error::UnsupportedChannel(channel.name.clone());
+    if channel.data_type != 10 || channel.bit_offset != 0 {
+        return Err(unsupported());
     }
     let start = channel.byte_offset as usize;
-    record
-        .get(start..start.saturating_add(length))
-        .ok_or(Mf4Error::InvalidRecord)
+    match channel.channel_type {
+        0 => {
+            if length > channel.bit_count as usize / 8 {
+                return Err(unsupported());
+            }
+            record
+                .get(start..start.saturating_add(length))
+                .map(Some)
+                .ok_or(Mf4Error::InvalidRecord)
+        }
+        // The record holds the value's offset into the channel's signal data, as a little-endian
+        // u64 whatever the value's data type.
+        VLSD_CHANNEL => {
+            if signal_data.position(channel.data_link).is_none() {
+                return Err(unsupported());
+            }
+            let offset = record
+                .get(start..start.saturating_add(8))
+                .ok_or(Mf4Error::InvalidRecord)?;
+            let offset = u64::from_le_bytes(offset.try_into().expect("eight bytes"));
+            let Some(value) = signal_data.value(channel, offset)? else {
+                return Ok(None);
+            };
+            value.get(..length).map(Some).ok_or(Mf4Error::InvalidRecord)
+        }
+        _ => Err(unsupported()),
+    }
 }
 
 fn seconds_to_ns(seconds: f64) -> Result<u64, Mf4Error> {
@@ -557,6 +777,7 @@ mod tests {
                 bit_count: bits,
                 flags: 0,
                 invalidation_bit: 0,
+                data_link: 0,
                 conversion: Default::default(),
                 unit: String::new(),
             };
@@ -566,6 +787,7 @@ mod tests {
             let mut composite = channel("", 0, 0, 10);
             composite.name = prefix.to_owned();
             let mut group = ChannelGroup {
+                address: 0,
                 name: String::new(),
                 record_id: 0,
                 cycles: 1,
@@ -590,7 +812,9 @@ mod tests {
             record[14..17].copy_from_slice(&[1, 1, 85]);
             let parse = |group: &ChannelGroup, record: &[u8]| {
                 let mut trace = Trace::default();
-                append_raw_frame(&mut trace, group, &raw_plan(group).unwrap(), record).unwrap();
+                let plan = raw_plan(group).unwrap();
+                append_raw_frame(&mut trace, group, &plan, &SignalData::default(), 0, record)
+                    .unwrap();
                 trace.frames[0].source
             };
             let source = parse(&group, &record);
@@ -617,8 +841,14 @@ mod tests {
             group.channels.push(channel("IDE", 15, 1, 0));
             record[15] = 0;
             let mut trace = Trace::default();
-            let appended =
-                append_raw_frame(&mut trace, &group, &raw_plan(&group).unwrap(), &record);
+            let appended = append_raw_frame(
+                &mut trace,
+                &group,
+                &raw_plan(&group).unwrap(),
+                &SignalData::default(),
+                0,
+                &record,
+            );
             if prefix == "CAN_ErrorFrame" {
                 appended.unwrap();
                 assert_eq!(trace.frames[0].id, None);
@@ -626,7 +856,7 @@ mod tests {
                 assert!(matches!(appended, Err(Mf4Error::InvalidCanId)));
             }
 
-            // Variable-length payload channels hold an offset, not the bytes.
+            // A variable-length payload channel without signal data cannot be read.
             record[10..14].copy_from_slice(&291_u32.to_le_bytes());
             for channel in &mut group.channels {
                 if channel.name.ends_with(".DataBytes") {
@@ -637,6 +867,8 @@ mod tests {
                 &mut Trace::default(),
                 &group,
                 &raw_plan(&group).unwrap(),
+                &SignalData::default(),
+                0,
                 &record,
             );
             assert_eq!(
@@ -644,6 +876,98 @@ mod tests {
                 prefix != "CAN_RemoteFrame"
             );
         }
+    }
+
+    #[test]
+    fn reads_virtual_fields_converted_lengths_and_vlsd_payloads() {
+        use super::super::block::Conversion;
+        let channel = |name: &str, channel_type, offset, bits, data_type, conversion| Channel {
+            address: 0,
+            name: format!("CAN_DataFrame.{name}"),
+            channel_type,
+            sync_type: 0,
+            data_type,
+            bit_offset: 0,
+            byte_offset: offset,
+            bit_count: bits,
+            flags: 0,
+            invalidation_bit: 0,
+            data_link: 0,
+            conversion,
+            unit: String::new(),
+        };
+        let constant = |value| Conversion::new(1, vec![value, 0.0]);
+        let mut time = channel("", 2, 0, 8, 0, Conversion::default());
+        time.sync_type = 1;
+        let mut composite = channel("", 0, 0, 0, 10, Conversion::default());
+        composite.name = "CAN_DataFrame".to_owned();
+        let dlc_table = (0..16)
+            .flat_map(|dlc| {
+                [
+                    f64::from(dlc),
+                    [0, 1, 2, 3, 4, 5, 6, 7, 8, 12, 16, 20, 24, 32, 48, 64][dlc as usize] as f64,
+                ]
+            })
+            .collect();
+        let mut data_bytes = channel("DataBytes", VLSD_CHANNEL, 5, 64, 10, Conversion::default());
+        data_bytes.data_link = 77;
+        let mut group = ChannelGroup {
+            address: 0,
+            name: String::new(),
+            record_id: 0,
+            cycles: 0,
+            flags: 2,
+            sample_size: 13,
+            invalidation_size: 0,
+            is_can_bus: true,
+            channels: vec![
+                time,
+                composite,
+                channel("BusChannel", VIRTUAL_DATA_CHANNEL, 0, 0, 0, constant(3.0)),
+                channel("IDE", VIRTUAL_DATA_CHANNEL, 0, 0, 0, constant(1.0)),
+                channel("Dir", VIRTUAL_DATA_CHANNEL, 0, 0, 0, constant(1.0)),
+                channel("EDL", VIRTUAL_DATA_CHANNEL, 0, 0, 0, constant(1.0)),
+                channel("ID", 0, 1, 24, 0, Conversion::default()),
+                channel("DLC", 0, 4, 4, 0, Conversion::default()),
+                channel("DataLength", 0, 4, 4, 0, Conversion::new(5, dlc_table)),
+                data_bytes,
+            ],
+        };
+        let mut stream = Vec::new();
+        stream.extend_from_slice(&[0; 4]);
+        stream.extend_from_slice(&32_u32.to_le_bytes());
+        stream.extend((0..32).map(|byte| byte as u8));
+        let signal_data = SignalData {
+            streams: vec![(77, stream)],
+            unfinalized: false,
+        };
+        let mut record = [0_u8; 13];
+        record[1..4].copy_from_slice(&[0x10, 0x00, 0xff]);
+        record[4] = 13;
+        record[5..13].copy_from_slice(&4_u64.to_le_bytes());
+
+        let mut trace = Trace::default();
+        let plan = raw_plan(&group).unwrap();
+        append_raw_frame(&mut trace, &group, &plan, &signal_data, 5, &record).unwrap();
+        let frame = &trace.frames[0];
+        assert_eq!(frame.id, CanId::extended(0x00ff_0010).ok());
+        assert!(frame.is_fd);
+        assert_eq!(frame.source.channel.map(|channel| channel.get()), Some(3));
+        assert_eq!(frame.source.direction, crate::trace::Direction::Tx);
+        assert_eq!(trace.payload(frame).unwrap(), (0..32).collect::<Vec<u8>>());
+
+        // A virtual field takes the record index through its conversion; without a usable
+        // conversion it is unavailable.
+        group.channels[2].conversion = Conversion::new(1, vec![0.0, 1.0]);
+        group.channels[3].conversion = Conversion::new(7, Vec::new());
+        let plan = raw_plan(&group).unwrap();
+        let mut trace = Trace::default();
+        append_raw_frame(&mut trace, &group, &plan, &signal_data, 5, &record).unwrap();
+        assert_eq!(
+            trace.frames[0].source.channel.map(|channel| channel.get()),
+            Some(5)
+        );
+        assert_eq!(trace.frames[0].id, CanId::extended(0x00ff_0010).ok());
     }
 
     #[test]
