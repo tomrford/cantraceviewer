@@ -1,8 +1,6 @@
 mod frame;
 
-use crate::trace::{
-    FrameKind, Trace, TraceError, days_from_civil, lossy_utf8_line, unix_ms_from_day_seconds,
-};
+use crate::trace::{Trace, TraceError, days_from_civil, lossy_utf8_line, unix_ms_from_day_seconds};
 
 use frame::Base;
 #[cfg(test)]
@@ -74,20 +72,7 @@ pub(crate) fn parse_bytes(bytes: &[u8]) -> Result<Trace, TraceError> {
             parsed_frame.timestamp_ns = relative_timestamp_ns;
         }
 
-        if parsed_frame.kind == FrameKind::Data && parsed_frame.id.is_some() {
-            let payload_len = parsed_frame.payload_len as usize;
-            parsed_frame.payload_offset = u32::try_from(trace.payloads.len())
-                .map_err(|_| TraceError::PayloadOffsetOverflow)?;
-            trace
-                .payloads
-                .extend_from_slice(&payload_buffer[..payload_len]);
-            trace.data_frame_count += 1;
-            trace.last_data_timestamp_ns = trace
-                .last_data_timestamp_ns
-                .max(Some(parsed_frame.timestamp_ns));
-        }
-
-        trace.frames.push(parsed_frame);
+        trace.push_frame(parsed_frame, &payload_buffer)?;
     }
 
     trace.measurement_start_ms = state.measurement_start_ms;

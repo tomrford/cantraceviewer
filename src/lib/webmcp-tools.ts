@@ -61,25 +61,33 @@ function searchCatalogSignals(
 	library: { loaded: boolean; loading: boolean } = { loaded: true, loading: false }
 ) {
 	const cappedLimit = clampLimit(limit);
-	const hits = indexes.flatMap((index) =>
-		searchIndex(index.signals, query).map(({ signal }) => ({
-			key: signal.key,
-			label: signal.label,
-			messageName: signal.messageName,
-			signalName: signal.signalName,
-			arbitrationId: signal.arbitrationId ?? null,
-			selected: isSignalSelected(signal.key),
-			available: !signal.unavailableReason,
-			unavailableReason: signal.unavailableReason ?? null,
-			source: index.dbc.name
-		}))
-	);
+	const results = [];
+	let truncated = false;
+	files: for (const index of indexes) {
+		for (const { signal } of searchIndex(index.signals, query, cappedLimit + 1 - results.length)) {
+			if (results.length === cappedLimit) {
+				truncated = true;
+				break files;
+			}
+			results.push({
+				key: signal.key,
+				label: signal.label,
+				messageName: signal.messageName,
+				signalName: signal.signalName,
+				arbitrationId: signal.arbitrationId ?? null,
+				selected: isSignalSelected(signal.key),
+				available: !signal.unavailableReason,
+				unavailableReason: signal.unavailableReason ?? null,
+				source: index.dbc.name
+			});
+		}
+	}
 
 	return {
 		query,
 		limit: cappedLimit,
-		truncated: hits.length > cappedLimit,
-		results: hits.slice(0, cappedLimit),
+		truncated,
+		results,
 		libraryLoaded: library.loaded,
 		libraryLoading: library.loading,
 		...(library.loaded

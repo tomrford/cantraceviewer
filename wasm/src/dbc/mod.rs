@@ -7,6 +7,7 @@ mod signal;
 mod source;
 mod values;
 
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use serde::Serialize;
@@ -38,6 +39,7 @@ impl Dbc {
 
     pub fn parse(text: &str) -> Result<Self, DbcError> {
         let mut messages = Vec::new();
+        let mut identities = HashSet::new();
         let mut value_tables = Vec::new();
         let mut pending_values = Vec::new();
         let mut pending_value_types = Vec::new();
@@ -72,12 +74,11 @@ impl Dbc {
                             ));
                         }
                         if message.dbc_id != INDEPENDENT_SIGNAL_MESSAGE_ID
-                            && messages.iter().any(|other: &Message| {
-                                other.dbc_id != INDEPENDENT_SIGNAL_MESSAGE_ID
-                                    && other.can_id == message.can_id
-                                    && other.is_extended == message.is_extended
-                                    && other.size_bytes == message.size_bytes
-                            })
+                            && !identities.insert((
+                                message.can_id,
+                                message.is_extended,
+                                message.size_bytes,
+                            ))
                         {
                             return Err(DbcError::DuplicateMessageIdentity);
                         }
@@ -141,32 +142,43 @@ impl Dbc {
 
         finish_message(&mut messages, &mut current_message, &mut current_signals);
 
-        for (pending, position) in pending_values {
-            if messages
-                .iter()
-                .filter(|message| message.dbc_id == pending.message_id)
-                .count()
-                > 1
-            {
-                return Err(position.error("VAL_", DbcError::InvalidValueDescriptionLine));
+        // VAL_ and SIG_VALTYPE_ reference the original DBC ID without a length.
+        // A repeated ID can be legal for frames but ambiguous for these records.
+        drop(identities);
+        let mut by_id = HashMap::new();
+        if !pending_values.is_empty() || !pending_value_types.is_empty() {
+            for message in &mut messages {
+                by_id
+                    .entry(message.dbc_id)
+                    .and_modify(|target| *target = None)
+                    .or_insert(Some(message));
             }
-            if let Err(message) = attach_value_descriptions(&mut messages, &value_tables, pending) {
+        }
+        for (pending, position) in pending_values {
+            let target = match by_id.get_mut(&pending.message_id) {
+                Some(None) => {
+                    return Err(position.error("VAL_", DbcError::InvalidValueDescriptionLine));
+                }
+                entry => entry.and_then(Option::as_deref_mut),
+            };
+            if let Err(message) = attach_value_descriptions(target, &value_tables, pending) {
                 warnings.push(position.warning("dangling-reference", "VAL_", message));
             }
         }
         for (pending, position) in pending_value_types {
-            if messages
-                .iter()
-                .filter(|message| message.dbc_id == pending.message_id)
-                .count()
-                > 1
-            {
-                return Err(position.error("SIG_VALTYPE_", DbcError::InvalidSignalValueTypeLine));
-            }
-            if let Err(message) = attach_value_type(&mut messages, pending) {
+            let target = match by_id.get_mut(&pending.message_id) {
+                Some(None) => {
+                    return Err(
+                        position.error("SIG_VALTYPE_", DbcError::InvalidSignalValueTypeLine)
+                    );
+                }
+                entry => entry.and_then(Option::as_deref_mut),
+            };
+            if let Err(message) = attach_value_type(target, pending) {
                 warnings.push(position.warning("dangling-reference", "SIG_VALTYPE_", message));
             }
         }
+        drop(by_id);
         messages.retain(|message| message.dbc_id != INDEPENDENT_SIGNAL_MESSAGE_ID);
         for message in &messages {
             for signal in &message.signals {
@@ -247,13 +259,12 @@ fn names_environment_variable(line: &str) -> bool {
 }
 
 fn attach_value_descriptions(
-    messages: &mut [Message],
+    target: Option<&mut Message>,
     value_tables: &[ValueTable],
     pending: SignalValueDescriptions,
 ) -> Result<(), &'static str> {
     let signal = attachment_signal(
-        messages,
-        pending.message_id,
+        target,
         &pending.signal_name,
         (
             "Value labels reference an unknown message.",
@@ -274,12 +285,11 @@ fn attach_value_descriptions(
 }
 
 fn attach_value_type(
-    messages: &mut [Message],
+    target: Option<&mut Message>,
     pending: SignalValueType,
 ) -> Result<(), &'static str> {
     attachment_signal(
-        messages,
-        pending.message_id,
+        target,
         &pending.signal_name,
         (
             "Numeric type references an unknown message.",
@@ -291,16 +301,12 @@ fn attach_value_type(
 }
 
 fn attachment_signal<'a>(
-    messages: &'a mut [Message],
-    id: u32,
+    target: Option<&'a mut Message>,
     name: &str,
     errors: (&'static str, &'static str),
 ) -> Result<&'a mut Signal, &'static str> {
-    let message = messages
-        .iter_mut()
-        .find(|message| message.dbc_id == id)
-        .ok_or(errors.0)?;
-    message
+    target
+        .ok_or(errors.0)?
         .signals
         .iter_mut()
         .find(|signal| signal.name == name)
@@ -535,13 +541,17 @@ mod tests {
             "DBC input:2:1: BO_: multiple messages with the same CAN ID, extended flag, and payload length"
         );
 
-        let dbc = Dbc::parse(
-            "BO_ 2 Standard: 8 ECU\n\
-             BO_ 2147483650 Extended: 8 ECU\n\
-             BO_ 291 Classic: 8 ECU\n\
-             BO_ 291 Fd: 12 ECU",
-        )
-        .unwrap();
+        let body = "BO_ 2 Standard: 8 ECU\n\
+                    BO_ 2147483650 Extended: 8 ECU\n\
+                    BO_ 291 Classic: 8 ECU\n\
+                    BO_ 291 Fd: 12 ECU";
+        for record in [r#"VAL_ 291 State 1 "On";"#, "SIG_VALTYPE_ 291 State : 1;"] {
+            let error = Dbc::parse(&format!("{body}\n{record}"))
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains("5:1:"), "{error}");
+        }
+        let dbc = Dbc::parse(body).unwrap();
         assert_eq!(
             dbc.messages
                 .iter()

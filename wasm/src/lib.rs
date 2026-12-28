@@ -10,6 +10,7 @@ mod mf4;
 mod series;
 mod trace;
 mod trc;
+mod zlib;
 
 use dbc::Dbc;
 use trace::{FrameIndex, Trace as ParsedTrace};

@@ -19,26 +19,25 @@ export function createSearchIndex<T>(
 	};
 }
 
-export function searchIndex<T>(index: SearchIndex<T>, query: string): T[] {
+export function searchIndex<T>(index: SearchIndex<T>, query: string, limit = Infinity): T[] {
 	const terms = normalizeSearchText(query)
 		.split(/[\s\p{P}]+/u)
 		.map((term) => term.replace(/^0x(?=[0-9a-f]+$)/u, ''))
-		.filter(Boolean);
-	if (terms.length === 0) return index.items;
+		.filter(Boolean)
+		.map((text) => ({ text, id: canonicalHexId(text) }));
+	if (!terms.length) return index.items.length <= limit ? index.items : index.items.slice(0, limit);
 
-	return index.entries
-		.filter(({ haystack, identifier }) =>
-			terms.every((term) => matchSearchTerm(term, haystack, identifier))
-		)
-		.map(({ item }) => item);
-}
-
-function matchSearchTerm(term: string, haystack: string, identifier: string | null): boolean {
-	if (haystack.includes(term)) return true;
-	if (identifier === null) return false;
-	const idTerm = canonicalHexId(term);
-	if (idTerm === null) return false;
-	return idTerm.length < 3 ? identifier === idTerm : identifier.includes(idTerm);
+	const hits: T[] = [];
+	entries: for (const { item, haystack, identifier } of index.entries) {
+		for (const { text, id } of terms) {
+			if (haystack.includes(text)) continue;
+			if (!identifier || !id) continue entries;
+			if (id.length < 3 ? identifier !== id : !identifier.includes(id)) continue entries;
+		}
+		hits.push(item);
+		if (hits.length === limit) break;
+	}
+	return hits;
 }
 
 function normalizeSearchText(text: string): string {

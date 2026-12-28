@@ -33,7 +33,7 @@ const PLOT_TRACE = {
 describe('WebMCP catalogue operations', () => {
 	it('uses the selector matcher and caps search results', async () => {
 		const search = toolsByName(fakeHost()).search_signals;
-		expect(await search.execute({ query: 'engine speed', limit: 25 })).toMatchObject({
+		expect(await search.execute({ query: 'engine speed', limit: 1 })).toMatchObject({
 			truncated: false,
 			results: [
 				{
@@ -47,6 +47,10 @@ describe('WebMCP catalogue operations', () => {
 		});
 		expect(await search.execute({ query: '0x18fef100' })).toMatchObject({
 			results: [{ label: 'Cruise.WheelBasedSpeed', selected: false }]
+		});
+		expect(await search.execute({ query: 'speed', limit: 1 })).toMatchObject({
+			truncated: true,
+			results: [{ key: engineKey }]
 		});
 		expect(await search.execute({ query: 'e', limit: 10_000 })).toMatchObject({ limit: 50 });
 	});

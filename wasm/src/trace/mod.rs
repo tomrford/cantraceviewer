@@ -54,6 +54,23 @@ pub(crate) struct Trace {
 }
 
 impl Trace {
+    pub(crate) fn push_frame(
+        &mut self,
+        mut frame: Frame,
+        payload: &[u8; 64],
+    ) -> Result<(), TraceError> {
+        if frame.kind == FrameKind::Data && frame.id.is_some() {
+            frame.payload_offset = u32::try_from(self.payloads.len())
+                .map_err(|_| TraceError::PayloadOffsetOverflow)?;
+            self.payloads
+                .extend_from_slice(&payload[..frame.payload_len as usize]);
+            self.data_frame_count += 1;
+            self.last_data_timestamp_ns = self.last_data_timestamp_ns.max(Some(frame.timestamp_ns));
+        }
+        self.frames.push(frame);
+        Ok(())
+    }
+
     pub(crate) fn payload(&self, frame: &Frame) -> Option<&[u8]> {
         if frame.kind != FrameKind::Data || frame.id.is_none() {
             return None;
