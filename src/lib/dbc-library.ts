@@ -72,6 +72,9 @@ function openDatabase(): Promise<IDBPDatabase<CanTraceViewerDatabase>> {
 		terminated() {
 			databasePromise = null;
 		}
+	}).catch((error: unknown) => {
+		databasePromise = null;
+		throw error;
 	});
 	return databasePromise;
 }

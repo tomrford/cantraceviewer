@@ -1,15 +1,16 @@
 import { assertFileSizeWithinLimit, TRACE_MAX_FILE_BYTES } from '@/lib/file-limits';
 import { TRACE_FILE_DESCRIPTION, traceTypeForFileName } from '@/lib/trace-file-types';
-import { closeTrace, openTrace } from '@/lib/wasm';
+import { openTrace } from '@/lib/wasm';
+import { replaceTrace } from '@/store/dbc-files';
 import type { TraceFileEntry } from '@/store/derive';
-import { appStore, update } from '@/store/store';
+import { update } from '@/store/store';
 
 let nextTraceId = 1;
 
 export async function loadTraceFile(file: File): Promise<boolean> {
 	update({ traceError: null });
 
-	let next: TraceFileEntry | null = null;
+	let next: TraceFileEntry;
 	try {
 		const traceType = traceTypeForFileName(file.name);
 		if (traceType === null) {
@@ -18,18 +19,12 @@ export async function loadTraceFile(file: File): Promise<boolean> {
 		assertFileSizeWithinLimit(file, TRACE_MAX_FILE_BYTES, 'Trace');
 
 		next = { ...(await openTrace(traceType, await file.arrayBuffer())), id: nextTraceId++, file };
-
-		const previous = appStore.getState().trace;
-		update({ trace: next });
-		next = null;
-
-		if (previous) await closeTrace(previous.handle);
-		return true;
 	} catch (error) {
-		if (next) await closeTrace(next.handle);
 		update({ traceError: error instanceof Error ? error.message : 'Trace load failed' });
 		return false;
 	}
+	await replaceTrace(next);
+	return true;
 }
 
 export function clearTraceError(): void {

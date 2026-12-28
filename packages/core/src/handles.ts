@@ -1,16 +1,8 @@
 import type { DbcHandle, TraceHandle } from './types.ts';
 
-const HandleToken = Symbol('CAN Trace Viewer handle token');
-
 export type HandleKind = 'dbc' | 'trace';
 
 type HandleFor = { dbc: DbcHandle; trace: TraceHandle };
-type Carrier = { [HandleToken]?: symbol };
-type Entry<Payload> = {
-	closed: boolean;
-	kind: HandleKind;
-	payload: Payload | null;
-};
 
 export type HandleRegistry<Payloads extends Record<HandleKind, unknown>> = {
 	issue<K extends HandleKind>(kind: K, payload: Payloads[K]): HandleFor[K];
@@ -23,44 +15,37 @@ export function createHandleRegistry<
 	Payloads extends Record<HandleKind, unknown>
 >(): HandleRegistry<Payloads> {
 	type AnyPayload = Payloads[HandleKind];
-	const entries = new Map<symbol, Entry<AnyPayload>>();
+	// Per-client keys survive object spread and proxies. A missing token in the live
+	// map then means already closed, without retaining a record for every past handle.
+	const keys = { dbc: Symbol('dbc'), trace: Symbol('trace') };
+	const live = { dbc: new Map<symbol, AnyPayload>(), trace: new Map<symbol, AnyPayload>() };
 
-	function entryFor(kind: HandleKind, handle: unknown): Entry<AnyPayload> {
-		const token = (handle as Carrier)[HandleToken];
-		const entry = token ? entries.get(token) : undefined;
-		if (!entry || entry.kind !== kind) {
-			throw new Error(`${kind} handle does not belong to this client`);
-		}
-		return entry;
+	function tokenFor(kind: HandleKind, handle: unknown): symbol {
+		const token = (handle as Record<symbol, unknown>)?.[keys[kind]];
+		if (typeof token !== 'symbol') throw new Error(`${kind} handle does not belong to this client`);
+		return token;
 	}
 
 	return {
 		issue(kind, payload) {
-			const token = Symbol(`CAN Trace Viewer ${kind} handle`);
-			entries.set(token, { closed: false, kind, payload: payload as AnyPayload });
-			return { [HandleToken]: token } as unknown as HandleFor[typeof kind];
+			const token = Symbol();
+			live[kind].set(token, payload);
+			return { [keys[kind]]: token } as unknown as HandleFor[typeof kind];
 		},
 		payload(kind, handle) {
-			const entry = entryFor(kind, handle);
-			if (entry.closed) throw new Error(`${kind} handle is closed`);
-			return entry.payload as Payloads[typeof kind];
+			const token = tokenFor(kind, handle);
+			if (!live[kind].has(token)) throw new Error(`${kind} handle is closed`);
+			return live[kind].get(token) as Payloads[typeof kind];
 		},
 		release(kind, handle) {
-			const entry = entryFor(kind, handle);
-			if (entry.closed) return null;
-			entry.closed = true;
-			const payload = entry.payload as Payloads[typeof kind];
-			entry.payload = null;
-			return payload;
+			const token = tokenFor(kind, handle);
+			const payload = live[kind].get(token);
+			return live[kind].delete(token) ? (payload as Payloads[typeof kind]) : null;
 		},
 		releaseAll() {
-			const payloads: AnyPayload[] = [];
-			for (const entry of entries.values()) {
-				if (entry.closed) continue;
-				entry.closed = true;
-				payloads.push(entry.payload as AnyPayload);
-				entry.payload = null;
-			}
+			const payloads = [...live.dbc.values(), ...live.trace.values()];
+			live.dbc.clear();
+			live.trace.clear();
 			return payloads;
 		}
 	};

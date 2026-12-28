@@ -9,10 +9,9 @@ import {
 	WALKTHROUGH_VERSION,
 	type WalkthroughStep
 } from '@/lib/walkthrough';
-import { addTransientDbcs, removeDbcFile, resetDbcLibrary } from '@/store/dbc-files';
-import { assignToNewAxis, resetAxes } from '@/store/plot-axes';
+import { removeDbcFile, resetDbcLibrary } from '@/store/dbc-files';
+import { assignToNewAxis } from '@/store/plot-axes';
 import {
-	clearSelectedSignals,
 	deselectDbcFile,
 	isSignalSelected,
 	signalDecodeStatus,
@@ -109,13 +108,6 @@ export function advanceWalkthrough(): void {
 	update({ walkthroughStepId: null, signalSelectorOpen: false });
 }
 
-export async function startTraceSession(): Promise<void> {
-	clearSelectedSignals();
-	resetAxes();
-	const { trace } = appStore.getState();
-	await addTransientDbcs(trace?.id ?? 0, trace?.embeddedDbcs ?? []);
-}
-
 export async function deleteDbc(dbcFileId: string): Promise<void> {
 	deselectDbcFile(dbcFileId);
 	await removeDbcFile(dbcFileId);
@@ -166,7 +158,6 @@ async function loadTrace(file: File): Promise<boolean> {
 	if (!(await loadTraceFile(file))) return false;
 	const { traceWarning } = appStore.getState();
 	if (traceWarning) toast.warning(traceWarning);
-	await startTraceSession();
 	if (appStore.getState().walkthroughStepId === 'trace') await showWalkthroughStep('library');
 	return true;
 }

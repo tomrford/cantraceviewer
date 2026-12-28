@@ -2,8 +2,10 @@ import { readFile } from 'node:fs/promises';
 import { deflateSync } from 'node:zlib';
 
 import type { CanTraceClient } from 'cantraceviewer';
+import * as idb from 'idb';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 
+vi.mock('idb', () => ({ openDB: vi.fn(), deleteDB: vi.fn() }));
 const transport = vi.hoisted(() => ({ client: null as CanTraceClient | null }));
 // Exercise the app against the core package using its real Node worker transport.
 vi.mock('cantraceviewer', async () => {
@@ -20,10 +22,8 @@ import * as library from '@/lib/dbc-library';
 import { closeTrace } from '@/lib/wasm';
 import { storeHost } from '@/lib/webmcp';
 import { createWebMcpTools } from '@/lib/webmcp-tools';
-import { startTraceSession } from '@/store/app-shell';
 import {
 	addDbcFiles,
-	addTransientDbcs,
 	clearDbcFiles,
 	loadDbcLibrary,
 	removeDbcFile,
@@ -158,7 +158,6 @@ describe('core package app integration', () => {
 		expect(await loadTraceFile(new File([await compressedAttachment(bytes)], 'partial.mf4'))).toBe(
 			true
 		);
-		await addTransientDbcs(appStore.getState().trace!.id, appStore.getState().trace!.embeddedDbcs);
 		expect(appStore.getState().dbcFiles[0].warnings).toEqual(uploadedWarnings);
 		expect(appStore.getState().dbcFiles[0].catalog.messages).toHaveLength(8);
 		expect(appStore.getState().dbcFiles[0].origin).toBe('mf4');
@@ -172,7 +171,6 @@ describe('core package app integration', () => {
 		clearSelectedSignals();
 		await clearDbcFiles();
 		expect(await loadTraceFile(await fixture('source-selection.asc'))).toBe(true);
-		await startTraceSession();
 		const names = ['source-selection.dbc', 'malformed-source.dbc', 'partial-load.dbc'];
 		let stored = await Promise.all(
 			names.map(async (name) => ({
@@ -181,16 +179,18 @@ describe('core package app integration', () => {
 				bytes: new Uint8Array(await (await fixture(name)).arrayBuffer())
 			}))
 		);
-		const read = vi
-			.spyOn(library, 'listStoredDbcs')
-			.mockImplementation(async () => structuredClone(stored))
-			.mockRejectedValueOnce(new Error('storage temporarily unreadable'));
-		const reset = vi.spyOn(library, 'resetStoredDbcs').mockImplementation(async () => {
-			stored = [];
-		});
-		const remove = vi.spyOn(library, 'deleteStoredDbc').mockImplementation(async (id) => {
-			stored = stored.filter((file) => file.id !== id);
-		});
+		vi.stubGlobal('indexedDB', {});
+		const open = vi
+			.spyOn(idb, 'openDB')
+			.mockRejectedValueOnce(new Error('temporarily unavailable'))
+			.mockResolvedValue({
+				getAll: async () => structuredClone(stored),
+				delete: async (_store: string, id: string) => {
+					stored = stored.filter((file) => file.id !== id);
+				},
+				close() {}
+			} as unknown as idb.IDBPDatabase);
+		const reset = vi.spyOn(idb, 'deleteDB').mockResolvedValue();
 		try {
 			update({ hasLoadedLibrary: false });
 			await loadDbcLibrary();
@@ -222,9 +222,10 @@ describe('core package app integration', () => {
 			expect(appStore.getState().dbcFiles.map((file) => file.name)).toEqual([names[2]]);
 			expect(stored.map((file) => file.name)).toEqual(names.slice(1));
 		} finally {
-			read.mockRestore();
+			await library.resetStoredDbcs();
+			open.mockRestore();
+			vi.unstubAllGlobals();
 			reset.mockRestore();
-			remove.mockRestore();
 			await clearDbcFiles();
 		}
 	});
@@ -255,7 +256,6 @@ describe('core package app integration', () => {
 			expect(trace.embeddedDbcs.length).toBe(accepted ? 1 : 0);
 			if (accepted) {
 				expect(Buffer.compare(trace.embeddedDbcs[0].bytes, bytes)).toBe(0);
-				await addTransientDbcs(trace.id, trace.embeddedDbcs);
 				expect(appStore.getState().dbcError).toBeNull();
 				expect(
 					appStore.getState().dbcFiles.find((file) => file.origin === 'mf4')?.catalog.messages[0]
@@ -279,7 +279,6 @@ describe('core package app integration', () => {
 			expect(
 				await loadTraceFile(new File([await readFile('public/example.mf4')], 'example.mf4'))
 			).toBe(true);
-			await startTraceSession();
 			expect(appStore.getState().trace?.hasRawFrames).toBe(false);
 			expect(appStore.getState().trace?.embeddedDbcs).toEqual([]);
 			expect(appStore.getState().trace?.metadata.durationNs).toBe(90_000_000_000);
@@ -311,7 +310,6 @@ describe('core package app integration', () => {
 			expect(appStore.getState().dbcFiles).toEqual([saved]);
 			expect(saved.catalog).toEqual(catalog);
 			expect(await loadTraceFile(await fixture('source-selection.asc'))).toBe(true);
-			await startTraceSession();
 			expect(appStore.getState().signals).toEqual([]);
 			expect([...appStore.getState().signalByKey.values()].some((s) => s.kind === 'mf4')).toBe(
 				false
@@ -333,7 +331,6 @@ describe('core package app integration', () => {
 				clearSelectedSignals();
 				await clearDbcFiles();
 				expect(await loadTraceFile(await fixture('source-selection.asc'))).toBe(true);
-				await startTraceSession();
 				await addDbcFiles([await fixture('source-selection.dbc')]);
 				const key = appStore.getState().selectorFiles[0].messages[0].signals[0].key;
 				const oldDecoded = Promise.withResolvers<void>();
@@ -366,7 +363,6 @@ describe('core package app integration', () => {
 						.replace('d 1 0b', 'd 1 64');
 					if (change === 'replacement') {
 						expect(await loadTraceFile(new File([replacement], 'replacement.asc'))).toBe(true);
-						await startTraceSession();
 					} else {
 						await toggleSignal(key);
 					}
@@ -396,7 +392,6 @@ describe('core package app integration', () => {
 		clearSelectedSignals();
 		await clearDbcFiles();
 		expect(await loadTraceFile(await fixture('source-selection.asc'))).toBe(true);
-		await startTraceSession();
 		const writeStarted = Promise.withResolvers<void>();
 		const releaseWrite = Promise.withResolvers<void>();
 		let stored: library.StoredDbc[] = [];
@@ -446,7 +441,6 @@ describe('core package app integration', () => {
 			expect(appStore.getState().dbcError).toBeNull();
 			expect(appStore.getState().dbcFiles.map((file) => file.name)).toEqual([input.name]);
 			expect(await loadTraceFile(await fixture('source-selection.asc'))).toBe(true);
-			await startTraceSession();
 			await toggleSignal(appStore.getState().selectorFiles[0].messages[0].signals[0].key);
 			expect(Array.from(appStore.getState().signals[0].series!.values)).toEqual([10, 11]);
 		} finally {

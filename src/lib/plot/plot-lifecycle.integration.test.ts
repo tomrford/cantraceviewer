@@ -9,7 +9,6 @@ import { PlotWindow } from '@/lib/plot/plot-window';
 import type { WindowedSignalView } from '@/lib/plot/signal-plot-data';
 import { closeTrace } from '@/lib/wasm';
 import { storeHost } from '@/lib/webmcp';
-import { startTraceSession } from '@/store/app-shell';
 import { addDbcFiles, clearDbcFiles } from '@/store/dbc-files';
 import { addAxis, assignAxis, removeAxis } from '@/store/plot-axes';
 import { clearSelectedSignals, toggleSignal } from '@/store/plot-data';
@@ -58,7 +57,6 @@ async function load(trace?: string) {
 			new File([trace ?? (await readFile('wasm/tests/fixtures/source-selection.asc'))], 'drive.asc')
 		)
 	).toBe(true);
-	await startTraceSession();
 	await addDbcFiles([
 		new File([await readFile('wasm/tests/fixtures/source-selection.dbc')], 'network.dbc')
 	]);
@@ -96,6 +94,24 @@ it('opens a replacement trace at the full extent without the previous markers', 
 	await load();
 	expect(appStore.getState().isFitAll).toBe(true);
 	expect(appStore.getState().crosshairs).toEqual([]);
+});
+
+it('never publishes a replacement trace with the previous samples or axes', async () => {
+	const [key] = await load();
+	await toggleSignal(key);
+	assignAxis(key, addAxis()!);
+	const previous = appStore.getState().trace;
+	const mixed: string[] = [];
+	const stop = appStore.subscribe(({ trace, signals, axisIds }) => {
+		if (trace && trace !== previous && (signals.length || axisIds.length > 1))
+			mixed.push(trace.file.name);
+	});
+	try {
+		await load();
+		expect(mixed).toEqual([]);
+	} finally {
+		stop();
+	}
 });
 
 it('keeps proportional zoom and selection ownership through axis and signal changes', async () => {

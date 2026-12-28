@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { axisTicks } from '@/lib/plot/plot-axis-layout';
 import { plotSeriesForViews } from '@/lib/plot/plot-series';
 import {
 	axisSplitDomain,
@@ -131,11 +132,19 @@ describe('signal plot data', () => {
 		expect(signalYRange([second])).toEqual({ min: -2, max: 42 });
 	});
 
-	it('keeps y-axis tick labels compact', () => {
-		expect(formatAxisValue(123.456789)).toBe('123');
-		expect(formatAxisValue(12.3456789)).toBe('12.3');
-		expect(formatAxisValue(1.23456789)).toBe('1.235');
-		expect(formatAxisValue(0.000012345)).toBe('1.23e-5');
+	it('carries rounded seconds into minutes', () => {
+		expect(formatTimeDelta(119999.9)).toBe('2m 0.000s');
+	});
+
+	it('distinguishes neighbouring ticks when zoomed in', () => {
+		const ticks = axisTicks({ min: 2000.1, max: 2000.4 });
+		const step = ticks[0].value - ticks[1].value;
+		expect(ticks.map(({ value }) => formatAxisValue(value, step))).toEqual([
+			'2000.4',
+			'2000.3',
+			'2000.2',
+			'2000.1'
+		]);
 	});
 
 	it('flags values outside specified DBC limits, treating [0|0] as unspecified', () => {

@@ -96,7 +96,7 @@ export class PlotWindow {
 
 function perSignalBudget(views: DecodedPlotSignal[]): number {
 	const active = views.filter((view) => view.series.timesMs.length > 0).length;
-	return Math.max(2, Math.floor(TOTAL_SAMPLING_BUDGET / Math.max(1, active)));
+	return Math.max(3, Math.floor(TOTAL_SAMPLING_BUDGET / Math.max(1, active)));
 }
 
 function covers(cached: MaterializedSignal, viewport: PlotViewport | null): boolean {
