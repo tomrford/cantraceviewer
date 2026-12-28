@@ -1,4 +1,3 @@
-import { domToBlob } from 'modern-screenshot';
 import { toast } from 'sonner';
 
 import { appStore } from '@/store/store';
@@ -26,6 +25,9 @@ export async function exportPlotImage(
 }
 
 async function capturePlotImage(root: HTMLElement): Promise<Blob> {
+	const { trace } = appStore.getState();
+	const { domToBlob } = await import('modern-screenshot');
+	if (appStore.getState().trace !== trace) throw new Error('Trace changed during image export.');
 	return domToBlob(root, {
 		scale: window.devicePixelRatio || 1,
 		filter: (node) => !(node instanceof Element && node.hasAttribute('data-export-ignore')),

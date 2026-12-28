@@ -2,9 +2,7 @@ mod frame;
 mod line_v1;
 mod line_v2;
 
-use crate::trace::{
-    ExtraPrecision, FrameKind, Trace, TraceError, decimal_fraction_to_units, lossy_utf8_line,
-};
+use crate::trace::{ExtraPrecision, Trace, TraceError, decimal_fraction_to_units, lossy_utf8_line};
 
 use frame::{ColumnMap, Version};
 
@@ -64,23 +62,11 @@ pub(crate) fn parse_bytes(bytes: &[u8]) -> Result<Trace, TraceError> {
                 continue;
             }
         };
-        let Some(mut parsed_frame) = parsed_frame else {
+        let Some(parsed_frame) = parsed_frame else {
             continue;
         };
 
-        if parsed_frame.kind == FrameKind::Data && parsed_frame.id.is_some() {
-            let payload_len = parsed_frame.payload_len as usize;
-            parsed_frame.payload_offset = u32::try_from(trace.payloads.len())
-                .map_err(|_| TraceError::PayloadOffsetOverflow)?;
-            trace
-                .payloads
-                .extend_from_slice(&payload_buffer[..payload_len]);
-            trace.data_frame_count += 1;
-            trace.last_data_timestamp_ns = trace
-                .last_data_timestamp_ns
-                .max(Some(parsed_frame.timestamp_ns));
-        }
-        trace.frames.push(parsed_frame);
+        trace.push_frame(parsed_frame, &payload_buffer)?;
     }
 
     if state.version.is_v2() && state.columns.is_none() {

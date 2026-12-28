@@ -3,7 +3,7 @@ mod test_fixture;
 
 use std::fmt;
 
-use fdeflate::{DecompressionError, Decompressor};
+use crate::zlib::{self, InflateError};
 
 use crate::trace::{CanId, Frame, FrameKind, Trace, days_from_civil, unix_ms_from_day_seconds};
 
@@ -118,58 +118,16 @@ impl fmt::Display for BlfError {
 impl std::error::Error for BlfError {}
 
 fn inflate_zlib(input: &[u8], expected_len: usize) -> Result<Vec<u8>, BlfError> {
-    if input.len() < 6 {
-        return Err(BlfError::InvalidZlibHeader);
-    }
-
-    let compression_method = input[0] & 0x0f;
-    let window_size = input[0] >> 4;
-    let header_check = u16::from_be_bytes([input[0], input[1]]);
-    if compression_method != 8 || window_size > 7 || !header_check.is_multiple_of(31) {
-        return Err(BlfError::InvalidZlibHeader);
-    }
-    if input[1] & 0x20 != 0 {
-        return Err(BlfError::UnsupportedZlibDictionary);
-    }
-
-    let mut output = Vec::new();
-    output
-        .try_reserve_exact(expected_len)
-        .map_err(|_| BlfError::OutOfMemory)?;
-    output.resize(expected_len, 0);
-
-    let mut decoder = Decompressor::new();
-    let (consumed, produced) = decoder
-        .read(input, &mut output, 0, true)
-        .map_err(map_decompression_error)?;
-    if decoder.is_done() {
-        return (consumed == input.len() && produced == expected_len)
-            .then_some(output)
-            .ok_or(BlfError::InvalidBlfContainerSize);
-    }
-    if produced != expected_len {
-        return Err(BlfError::InvalidBlfContainerSize);
-    }
-
-    output
-        .try_reserve_exact(1)
-        .map_err(|_| BlfError::OutOfMemory)?;
-    output.push(0);
-    let (additional_consumed, additional_produced) = decoder
-        .read(&input[consumed..], &mut output, produced, true)
-        .map_err(map_decompression_error)?;
-    output.truncate(expected_len);
-
-    (decoder.is_done() && consumed + additional_consumed == input.len() && additional_produced == 0)
-        .then_some(output)
-        .ok_or(BlfError::InvalidBlfContainerSize)
-}
-
-fn map_decompression_error(error: DecompressionError) -> BlfError {
-    match error {
-        DecompressionError::WrongChecksum => BlfError::InvalidZlibChecksum,
-        _ => BlfError::InvalidDeflateStream,
-    }
+    zlib::inflate(input, expected_len).map_err(|error| match error {
+        InflateError::Header => BlfError::InvalidZlibHeader,
+        InflateError::Dictionary => BlfError::UnsupportedZlibDictionary,
+        InflateError::Size => BlfError::InvalidBlfContainerSize,
+        InflateError::OutOfMemory => BlfError::OutOfMemory,
+        InflateError::Deflate(fdeflate::DecompressionError::WrongChecksum) => {
+            BlfError::InvalidZlibChecksum
+        }
+        InflateError::Deflate(_) => BlfError::InvalidDeflateStream,
+    })
 }
 
 pub(crate) fn from_bytes(bytes: &[u8], max_data_bytes: usize) -> Result<Trace, BlfError> {

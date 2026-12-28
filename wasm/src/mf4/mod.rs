@@ -4,7 +4,7 @@ mod error;
 
 use std::collections::BTreeMap;
 
-use fdeflate::{DecompressionError, Decompressor};
+use crate::zlib::{self, InflateError};
 use serde::Serialize;
 
 use crate::trace::Trace;
@@ -246,51 +246,10 @@ fn display_attachment_name<'a>(name: &'a str, fallback: &'a str) -> &'a str {
 }
 
 pub(super) fn inflate_zlib(input: &[u8], expected_len: usize) -> Result<Vec<u8>, Mf4Error> {
-    if input.len() < 6 {
-        return Err(Mf4Error::InvalidCompressedData);
-    }
-    let compression_method = input[0] & 0x0f;
-    let window_size = input[0] >> 4;
-    let header_check = u16::from_be_bytes([input[0], input[1]]);
-    if compression_method != 8 || window_size > 7 || !header_check.is_multiple_of(31) {
-        return Err(Mf4Error::InvalidCompressedData);
-    }
-    if input[1] & 0x20 != 0 {
-        return Err(Mf4Error::InvalidCompressedData);
-    }
-
-    let mut output = Vec::new();
-    output
-        .try_reserve_exact(expected_len)
-        .map_err(|_| Mf4Error::OutOfMemory)?;
-    output.resize(expected_len, 0);
-    let mut decoder = Decompressor::new();
-    let (consumed, produced) = decoder
-        .read(input, &mut output, 0, true)
-        .map_err(map_decompression_error)?;
-    if decoder.is_done() {
-        return (consumed == input.len() && produced == expected_len)
-            .then_some(output)
-            .ok_or(Mf4Error::InvalidCompressedData);
-    }
-    if produced != expected_len {
-        return Err(Mf4Error::InvalidCompressedData);
-    }
-    output
-        .try_reserve_exact(1)
-        .map_err(|_| Mf4Error::OutOfMemory)?;
-    output.push(0);
-    let (additional_consumed, additional_produced) = decoder
-        .read(&input[consumed..], &mut output, produced, true)
-        .map_err(map_decompression_error)?;
-    output.truncate(expected_len);
-    (decoder.is_done() && consumed + additional_consumed == input.len() && additional_produced == 0)
-        .then_some(output)
-        .ok_or(Mf4Error::InvalidCompressedData)
-}
-
-fn map_decompression_error(_error: DecompressionError) -> Mf4Error {
-    Mf4Error::InvalidCompressedData
+    zlib::inflate(input, expected_len).map_err(|error| match error {
+        InflateError::OutOfMemory => Mf4Error::OutOfMemory,
+        _ => Mf4Error::InvalidCompressedData,
+    })
 }
 
 #[cfg(test)]
