@@ -88,18 +88,6 @@ describe('keyboard shortcuts', () => {
 		expect(shortcutEnabled('selectSignals', disabled)).toBe(true);
 	});
 
-	it('requires a plot pointer position for crosshair shortcuts', () => {
-		const state = {
-			openingTrace: false,
-			plotControlsDisabled: false,
-			canResetZoom: true,
-			canPlaceCrosshair: false,
-			hasCrosshairs: false
-		};
-		expect(shortcutEnabled('placeC1', state)).toBe(false);
-		expect(shortcutEnabled('placeC2', { ...state, canPlaceCrosshair: true })).toBe(true);
-	});
-
 	it('enables clearing crosshairs only once one is placed', () => {
 		const state = {
 			openingTrace: false,

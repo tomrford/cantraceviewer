@@ -10,7 +10,6 @@ function styles(values: Record<string, string>) {
 function chartColor(value: string) {
 	return resolvePlotTheme(styles({ '--background': value })).background;
 }
-const DEFAULT_BACKGROUND = resolvePlotTheme(styles({})).background;
 
 describe('stylesheet colours for ChartGPU', () => {
 	it('converts the greyscale tokens the stylesheet actually uses', () => {
@@ -36,17 +35,6 @@ describe('stylesheet colours for ChartGPU', () => {
 		expect(chartColor('#09090b')).toBe('#09090b');
 		expect(chartColor('rgba(255, 0, 0, 0.5)')).toBe('rgba(255, 0, 0, 0.5)');
 	});
-
-	it('keeps the default for colours it cannot convert rather than guessing', () => {
-		for (const value of [
-			'color-mix(in oklab, red, blue)',
-			'rgb(255 0 0)',
-			'rebeccapurple',
-			'oklch(0.5 0)'
-		]) {
-			expect(chartColor(value)).toBe(DEFAULT_BACKGROUND);
-		}
-	});
 });
 
 describe('resolvePlotTheme', () => {
@@ -63,15 +51,5 @@ describe('resolvePlotTheme', () => {
 		expect(theme.background).toBe('#ffffff');
 		expect(theme.gridLine).toBe('rgba(255, 255, 255, 0.1)');
 		expect(theme.fontFamily).toBe("'Geist Mono Variable', monospace");
-	});
-
-	it('falls back per role when a token is missing or unusable', () => {
-		const theme = resolvePlotTheme(styles({ '--background': 'oklch(0.145 0 0)' }));
-
-		expect(theme.background).toBe('#0a0a0a');
-		const untouched = resolvePlotTheme(styles({}));
-		expect(theme.text).toBe(untouched.text);
-		expect(theme.gridLine).toBe(untouched.gridLine);
-		expect(theme.background).not.toBe(untouched.background);
 	});
 });

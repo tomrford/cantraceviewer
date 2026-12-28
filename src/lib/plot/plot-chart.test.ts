@@ -1,4 +1,8 @@
+import { readFile } from 'node:fs/promises';
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('cantraceviewer', () => import('@/test/worker'));
 
 import { plotGrid } from '@/lib/plot/plot-axis-layout';
 import type { PlotFrame } from '@/lib/plot/plot-backend';
@@ -6,6 +10,7 @@ import { createCanvasBackend } from '@/lib/plot/plot-backend-canvas';
 import { mountChart, type RendererState } from '@/lib/plot/plot-chart';
 import type { WindowedSignalView } from '@/lib/plot/signal-plot-data';
 import { PRIMARY_Y_AXIS_ID } from '@/lib/plot/y-axis';
+import { openDemoTrace } from '@/store/app-shell';
 import { appStore, update } from '@/store/store';
 
 const chartGpuMock = vi.hoisted(() => ({
@@ -189,6 +194,36 @@ describe('plot renderer fallback lifecycle', () => {
 		unmount();
 		expect(surface.children).toHaveLength(0);
 		expect(surface.dataset.renderer).toBeUndefined();
+	});
+
+	it('plots the demo speed and RPM on separate WebGPU axes', async () => {
+		vi.stubGlobal('fetch', async () => new Response(await readFile('public/example.mf4')));
+		await openDemoTrace();
+		installBrowserStubs({ requestAdapter: async () => ({}) });
+		chartGpuMock.create.mockResolvedValue({ dispose() {} });
+		const surface = createSurface() as unknown as HTMLElement;
+		const unmount = mountChart(surface, surface, () => {});
+		try {
+			await vi.waitFor(() => expect(surface.dataset.renderer).toBe('webgpu'));
+			const { axes, series } = chartGpuMock.create.mock.calls[0][1];
+			expect(axes.y).toHaveLength(2);
+			for (const [index, name, value] of [
+				[0, 'VehicleSpeed', 50],
+				[1, 'EngineSpeed', 2600]
+			] as const) {
+				const lines = series.filter(
+					(entry: { name: string }) => entry.name === 'Decoded powertrain.' + name
+				);
+				expect(lines.map((entry: { type: string }) => entry.type)).toEqual(['line', 'scatter']);
+				for (const line of lines) {
+					expect(line.yAxis).toBe(axes.y[index].id);
+					expect(line.data.x[100]).toBe(10000);
+					expect(line.data.y[100]).toBe(value);
+				}
+			}
+		} finally {
+			unmount();
+		}
 	});
 
 	it('clears partial surface DOM and falls back with a concise reason when ChartGPU fails to start', async () => {

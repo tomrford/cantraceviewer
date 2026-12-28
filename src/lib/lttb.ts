@@ -6,10 +6,6 @@ export function lttbSample(
 	count: number
 ) {
 	const length = end - start;
-	if (length <= count) {
-		return { x: x.slice(start, end), y: y.slice(start, end) };
-	}
-
 	const outX = new Float64Array(count);
 	const outY = new Float64Array(count);
 	outX[0] = x[start];

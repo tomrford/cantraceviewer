@@ -27,12 +27,6 @@ export async function removeDbcFile(id: string): Promise<void> {
 	if (entry.origin === 'library') await deleteStoredDbc(entry.id);
 }
 
-export async function clearDbcFiles(): Promise<void> {
-	const removed = appStore.getState().dbcFiles;
-	update({ dbcFiles: [] });
-	await closeEntries(removed);
-}
-
 export function resetDbcLibrary(): Promise<void> {
 	return runLibraryOperation(async () => {
 		update({ dbcError: null, hasLoadedLibrary: true });

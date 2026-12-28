@@ -11,7 +11,8 @@ import {
 	type DirectClient,
 	type OpenDbcResult,
 	type OpenTraceResult,
-	type RawSource
+	type RawSource,
+	type TraceHandle
 } from '../dist/direct.js';
 
 const fixturesDir = resolve('wasm/tests/fixtures');
@@ -27,14 +28,14 @@ beforeAll(async () => {
 	);
 	dbcText = await readFile(resolve(fixturesDir, 'agentic-demo.dbc'), 'utf8');
 	ascBytes = new Uint8Array(await readFile(resolve(fixturesDir, 'agentic-demo.asc')));
-	client = createDirectClient(wasmBytes, {
+	client = createDirectClient(await WebAssembly.compile(wasmBytes), {
 		...DEFAULT_PARSING_LIMITS,
 		maxTraceInputBytes: ascBytes.byteLength
 	});
 });
 
 afterAll(() => {
-	client.close();
+	client?.close();
 });
 
 describe('cantraceviewer/direct', () => {
@@ -560,8 +561,8 @@ describe('cantraceviewer/direct', () => {
 		}
 	});
 
-	it('accepts a precompiled module and keeps client handle ownership separate', async () => {
-		const otherClient = createDirectClient(await WebAssembly.compile(wasmBytes));
+	it('keeps client handle ownership separate', () => {
+		const otherClient = createDirectClient(wasmBytes);
 		const { handle: dbc } = openFixtureDbc();
 		const { handle: trace } = openFixtureTrace();
 		try {
@@ -570,6 +571,7 @@ describe('cantraceviewer/direct', () => {
 				'trace handle does not belong to this client'
 			);
 
+			expect(() => client.closeTrace(dbc as unknown as TraceHandle)).toThrow('does not belong');
 			const spreadTrace = { ...trace };
 			client.closeTrace(spreadTrace);
 			client.closeTrace(trace);

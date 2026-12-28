@@ -116,7 +116,13 @@ describe('cantraceviewer/node', () => {
 			expect(trace.hasRawFrames).toBe(true);
 			expect(trace.mf4Catalog).toBeNull();
 
-			const speed = await client.getSignalValues(dbc, trace.handle, identity, 'vehicle_speed');
+			const [speed] = await Promise.all([
+				client.getSignalValues({ ...dbc }, { ...trace.handle }, identity, 'vehicle_speed'),
+				client.closeTrace(trace.handle)
+			]);
+			await expect(
+				client.getSignalValues(dbc, trace.handle, identity, 'vehicle_speed')
+			).rejects.toThrow('closed');
 			expect(Array.from(speed.timesMs).slice(0, 3)).toEqual([10, 110, 210]);
 			expect(Array.from(speed.values).slice(0, 3)).toEqual([100, 123.4, 150]);
 			expect(speed.timesMs.length).toBe(251);

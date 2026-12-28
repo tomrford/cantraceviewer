@@ -17,7 +17,7 @@ Place C1/C2 and compare held decoded samples (latest sample at or before each ti
 
 ## Driving it with Browser
 
-Preconditions: demo trace/DBC, selected vehicle_speed, discovered tools for exact times; GPU for visual markers.
+Preconditions: demo trace/DBC, selected vehicle_speed, discovered tools for exact times; rendered chart for visual markers.
 
 - **Samples:** inspect `timesMs:[10,110]` with discovered vehicle_speed key. Require sample times 10/110 ms and values 100/123.4 km/h within floating-point tolerance; delta 23.4 if returned. Capture distances. Inspect 90 ms (past the midpoint between 10 and 110 ms) and require the held 10 ms sample (100 km/h, distance 80 ms); inspect before the first sample and require `null` / `-`. Session before/after must retain viewport/markers.
 - **UI:** `Manage crosshairs` → `Place C1`, repeat C2. Capture lines and legend choices; switch readouts, drag a marker within an interval to confirm the value holds and across a sample timestamp to confirm it updates, then `Clear all`. Context menu/keys are distinct paths.
@@ -28,5 +28,5 @@ Preconditions: demo trace/DBC, selected vehicle_speed, discovered tools for exac
 
 - Held samples are the latest sample at or before each query time (`null` / `-` before the first sample); they are not interpolated or simultaneous across signals. Preserve timestamps, distances, units and enum labels.
 - Old UI formatting may hide precision; tool numbers do not prove rendered readouts.
-- Numerical tools may work despite GPU failure; report visual marker checks blocked separately.
+- Numerical tools may work without a rendered chart; report visual marker checks blocked separately.
 - Never return full decoded arrays to the model.

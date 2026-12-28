@@ -12,13 +12,15 @@ Trace files and decoded series stay in memory for the current browser session. S
 
 [Request a feature or report a file-size problem in GitHub issues](https://github.com/tomrford/cantraceviewer/issues).
 
-## Development
-
-`bun run build` prerenders the app shell into `dist/index.html`, which the client hydrates. The app loads the parser from `packages/core` in a dedicated Worker. The app build uses the checked-in WASM bundle, so deployment needs no Rust toolchain. After changing Rust, run `nix develop -c bun run wasm:build:release` and commit the generated WASM, JavaScript and declarations together.
-
 See the [core package README](packages/core/README.md) for its API, supported formats, parsing limits and lifecycle contracts.
 
-Chrome 149+ and Edge 150+ can analyse a loaded trace through WebMCP (`document.modelContext`) when `chrome://flags/#enable-webmcp-testing` is enabled, or when an origin trial is active. HTTPS or localhost is required. Users load trace and DBC files with the visible browser controls. The page tools search and select signals, arrange up to five Y axes, set or reset the time window, place C1/C2 crosshairs and choose their legend readout. Numerical inspection reads a capped set of held decoded samples (latest sample at or before each time, matching the legend) at explicit times or the current crosshairs without moving the plot. Use screenshots for signal shape and tool results for precise values and timestamps. Decoded sample arrays stay in the tab.
+## Browser tools
+
+WebMCP requires HTTPS or localhost and a browser with `document.modelContext` enabled. In Chromium, check `chrome://flags/#enable-webmcp-testing`. Load files through the visible controls. Tools can search and select signals, arrange axes, set the time window and crosshairs, and inspect held samples at specific times. Inspection returns the latest sample at or before each time. Decoded arrays stay in the tab.
+
+## Development
+
+The app uses the checked-in WASM bundle, so deployment needs no Rust toolchain. After changing Rust, run `nix develop -c bun run wasm:build:release` and commit the generated bundle with the source.
 
 Use [Nix](https://nixos.org/download/) with flakes enabled for the development toolchain:
 
@@ -27,14 +29,6 @@ nix develop -c bun install --frozen-lockfile
 nix develop -c bun run dev
 ```
 
-Run full CI validation, including a check that the committed bundle matches a fresh release build.
+Run `nix develop -c bun run validate` before submitting changes. This checks the committed bundle against a fresh release build. Use `package:validate` for package release checks, including an isolated app build against the tarball. Run builds serially within a checkout because they share generated outputs.
 
-```sh
-nix develop -c bun run validate
-```
-
-`package:validate` runs only the package release checks, including an isolated app build against the packed tarball.
-
-Set `CI=true` for noninteractive dependency installation. Run build-generating commands serially within a checkout because they share generated WASM and package output directories.
-
-For browser checks, use the [verification skill](.agents/skills/verify-cantraceviewer/SKILL.md) and its feature recipes. They cover real fixture loading, plot interactions and bounded WebMCP inspection, with repeatable evidence. Automated validation does not establish browser rendering or interaction correctness.
+For plot rendering and interactions, follow the [browser verification recipes](.agents/skills/verify-cantraceviewer/SKILL.md).

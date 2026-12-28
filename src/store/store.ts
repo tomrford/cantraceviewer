@@ -1,8 +1,3 @@
-// The single app store. Read with `useAppStore(selector)` in components or `appStore.getState()`
-// elsewhere; write with `update(patch)`, which recomputes whatever the patch invalidated before
-// anyone is notified.
-// Actions live beside it by domain: trace-file, dbc-files, plot-data, plot-axes, plot-view,
-// preferences and app-shell.
 import { useStore } from 'zustand';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 
@@ -36,9 +31,7 @@ export type PersistedPreferences = {
 	walkthroughVersion: number;
 };
 
-/** What actions write, through `update`. */
 type SourceState = PersistedPreferences & {
-	// Page UI
 	systemDark: boolean;
 	plotRenderer: PlotRendererInfo | null;
 	openingTrace: boolean;
@@ -48,25 +41,20 @@ type SourceState = PersistedPreferences & {
 	paletteOpen: boolean;
 	walkthroughStepId: WalkthroughStep['id'] | null;
 
-	// Open trace
 	trace: TraceFileEntry | null;
 	traceError: string | null;
 
-	// DBC library
 	dbcFiles: DbcFileEntry[];
 	dbcLoading: boolean;
 	dbcError: string | null;
 	hasLoadedLibrary: boolean;
 
-	// Plotted signals
 	selected: ReadonlyMap<string, SelectedSignalState>;
 
-	// Axes
 	axisIds: readonly YAxisId[];
 	/** Signal key -> non-primary axis; unassigned signals sit on the primary axis. */
 	axisAssignment: ReadonlyMap<string, YAxisId>;
 
-	// Plot view
 	viewportMode: ViewportMode;
 	yWindow: PlotYWindow;
 	crosshairs: PlotCrosshair[];
@@ -75,7 +63,6 @@ type SourceState = PersistedPreferences & {
 	legendVisible: boolean;
 };
 
-/** Computed by `withDerived` on each write. */
 type DerivedState = ReturnType<typeof traceState> &
 	ReturnType<typeof catalogState> &
 	ReturnType<typeof signalsState> &
@@ -101,12 +88,10 @@ function withDerived(prev: AppState, patch: Partial<SourceState>): AppState {
 
 	if (next.trace !== prev.trace) Object.assign(next, traceState(next.trace));
 
-	// The signal catalogue.
 	if (next.dbcFiles !== prev.dbcFiles || next.trace !== prev.trace) {
 		Object.assign(next, catalogState(next.dbcFiles, next.trace, next.mf4SelectorFiles));
 	}
 
-	// The plotted signals.
 	if (
 		next.selected !== prev.selected ||
 		next.signalByKey !== prev.signalByKey ||
@@ -124,7 +109,6 @@ function withDerived(prev: AppState, patch: Partial<SourceState>): AppState {
 		next.yWindow = FULL_Y_WINDOW;
 	}
 
-	// The plot model.
 	if (
 		next.signals !== prev.signals ||
 		next.axisIds !== prev.axisIds ||
@@ -140,7 +124,6 @@ function withDerived(prev: AppState, patch: Partial<SourceState>): AppState {
 		);
 	}
 
-	// The viewport and axis ranges.
 	if (
 		next.viewportMode !== prev.viewportMode ||
 		next.yWindow !== prev.yWindow ||

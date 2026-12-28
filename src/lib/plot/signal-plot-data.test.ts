@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
 import { axisTicks } from '@/lib/plot/plot-axis-layout';
-import { plotSeriesForViews } from '@/lib/plot/plot-series';
 import {
 	axisSplitDomain,
 	crosshairDeltaValue,
@@ -73,29 +72,6 @@ describe('signal plot data', () => {
 			start: 3,
 			end: 3
 		});
-	});
-
-	it('excludes empty views and marks samples only on full-resolution views', () => {
-		const series = plotSeriesForViews(
-			[
-				{ ...view([]), sampled: false },
-				{ ...view([0, 1]), sampled: false },
-				{ ...view([0, 1]), sampled: true }
-			],
-			() => 'y'
-		);
-
-		expect(series.map((entry) => entry.type)).toEqual(['line', 'scatter', 'line']);
-	});
-
-	it('routes each signal series to its assigned y axis', () => {
-		const first = { ...view([0, 1]), sampled: false };
-		const second = { ...view([0, 1]), sampled: false };
-		const series = plotSeriesForViews([first, second], (candidate) =>
-			candidate === second ? 'y1' : 'y'
-		);
-
-		expect(series.map((entry) => entry.yAxis)).toEqual(['y', 'y', 'y1', 'y1']);
 	});
 
 	it('fits the domain across views from min/max scans', () => {

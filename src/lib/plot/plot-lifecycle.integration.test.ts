@@ -1,15 +1,16 @@
 import { readFile } from 'node:fs/promises';
 
-import type { CanTraceClient } from 'cantraceviewer';
-import { afterAll, afterEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
+
+vi.mock('cantraceviewer', () => import('@/test/worker'));
 
 import { crosshairViewRatio } from '@/lib/plot/plot-crosshair';
 import { plotSeriesForViews } from '@/lib/plot/plot-series';
 import { PlotWindow } from '@/lib/plot/plot-window';
 import type { WindowedSignalView } from '@/lib/plot/signal-plot-data';
-import { closeTrace } from '@/lib/wasm';
 import { storeHost } from '@/lib/webmcp';
-import { addDbcFiles, clearDbcFiles } from '@/store/dbc-files';
+import { openTraceFile } from '@/store/app-shell';
+import { addDbcFiles } from '@/store/dbc-files';
 import { addAxis, assignAxis, removeAxis } from '@/store/plot-axes';
 import { clearSelectedSignals, toggleSignal } from '@/store/plot-data';
 import {
@@ -22,21 +23,8 @@ import {
 	upsertCrosshair,
 	zoomBy
 } from '@/store/plot-view';
-import { appStore, update } from '@/store/store';
-import { loadTraceFile } from '@/store/trace-file';
-
-// Use the same published Worker/WASM boundary as the app, with Node's transport.
-const transport = vi.hoisted(() => ({ client: null as CanTraceClient | null }));
-vi.mock('cantraceviewer', async () => {
-	const pkg = await import('cantraceviewer/node');
-	return {
-		...pkg,
-		createCanTraceClient: async (limits: Parameters<typeof pkg.createCanTraceClient>[0]) => {
-			transport.client = await pkg.createCanTraceClient(limits);
-			return transport.client;
-		}
-	};
-});
+import { appStore } from '@/store/store';
+import { clearDbcFiles } from '@/test/worker';
 
 afterEach(async () => {
 	vi.useRealTimers();
@@ -44,21 +32,13 @@ afterEach(async () => {
 	clearSelectedSignals();
 	await clearDbcFiles();
 });
-afterAll(async () => {
-	const { trace } = appStore.getState();
-	if (trace) await closeTrace(trace.handle);
-	update({ trace: null });
-	await transport.client?.close();
-});
-
-async function load(trace?: string) {
-	expect(
-		await loadTraceFile(
-			new File([trace ?? (await readFile('wasm/tests/fixtures/source-selection.asc'))], 'drive.asc')
-		)
-	).toBe(true);
+async function load(trace?: string, dbc?: string) {
+	await openTraceFile(
+		new File([trace ?? (await readFile('wasm/tests/fixtures/source-selection.asc'))], 'drive.asc')
+	);
+	expect(appStore.getState().traceError).toBeNull();
 	await addDbcFiles([
-		new File([await readFile('wasm/tests/fixtures/source-selection.dbc')], 'network.dbc')
+		new File([dbc ?? (await readFile('wasm/tests/fixtures/source-selection.dbc'))], 'network.dbc')
 	]);
 	expect(appStore.getState().dbcError).toBeNull();
 	return appStore
@@ -144,7 +124,12 @@ it('keeps proportional zoom and selection ownership through axis and signal chan
 		appStore.getState().plotModel.axes.map((axis) => axis.signals.map(({ signal }) => signal.key))
 	).toEqual([[first, second]]);
 	expectRange('y', 12.475, 18.525);
+	const extra = addAxis()!;
 	const emptyAxis = addAxis()!;
+	removeAxis(extra);
+	const replacement = addAxis()!;
+	expect(replacement).not.toBe(emptyAxis);
+	removeAxis(replacement);
 	assignAxis(second, emptyAxis);
 	await toggleSignal(second);
 	expect(appStore.getState().axisIds).toEqual(['y', emptyAxis]);
@@ -225,16 +210,23 @@ it('keeps cursor heights through axis moves and recovers off-screen cursors afte
 });
 
 it('budgets decoded render data, settles to every visible sample and follows a distant pan', async () => {
-	// A deterministic long capture: one byte per channel per millisecond, 60 seconds.
 	const trace = ['base hex timestamps absolute'];
+	const bytes = Buffer.alloc(4);
 	for (let ms = 0; ms < 60_000; ms++) {
 		for (const channel of [1, 2]) {
+			const value = ms === 5001 ? NaN : ms === 30000 ? 500 : (ms + channel) % 251;
+			bytes.writeFloatLE(value);
 			trace.push(
-				`${(ms / 1000).toFixed(3)} ${channel} 100 Rx d 1 ${((ms + channel) % 251).toString(16).padStart(2, '0')}`
+				`${(ms / 1000).toFixed(3)} ${channel} 100 Rx d 4 ${bytes.toString('hex').match(/../g)!.join(' ')}`
 			);
 		}
 	}
-	const keys = await load(trace.join('\n'));
+	const keys = await load(
+		trace.join('\n'),
+		`BO_ 256 BusOnly: 4 ECU
+ SG_ Value : 0|32@1+ (1,0) [0|0] "" ECU
+SIG_VALTYPE_ 256 Value : 1;`
+	);
 	for (const key of keys) await toggleSignal(key);
 	vi.useFakeTimers();
 	let rendered: WindowedSignalView[] = [];
@@ -245,6 +237,10 @@ it('budgets decoded render data, settles to every visible sample and follows a d
 	const window = new PlotWindow(render);
 	try {
 		render();
+		for (const { x, y } of rendered) {
+			expect(y[x.indexOf(5001)]).toBeNaN();
+			expect(y[x.indexOf(30000)]).toBe(500);
+		}
 		expect(rendered.map((view) => view.x.length)).toEqual([25_000, 25_000]);
 		expect(rendered.map((view) => [view.x[0], view.x.at(-1)])).toEqual([
 			[0, 59_999],
