@@ -31,24 +31,27 @@ function sampleMarkerSeries(view: WindowedSignalView, yAxis: YAxisId): ScatterSe
 
 export type PlotSeriesConfig = LineSeriesConfig | ScatterSeriesConfig;
 
-function shiftY(values: Float64Array, origin: number): Float64Array {
-	const shifted = new Float64Array(values.length);
-	for (let i = 0; i < values.length; i++) shifted[i] = values[i] - origin;
-	return shifted;
+export type YTransform = { origin: number; scale: number };
+export const IDENTITY_Y: YTransform = { origin: 0, scale: 1 };
+
+function transformY(view: WindowedSignalView, { origin, scale }: YTransform): WindowedSignalView {
+	if (origin === 0 && scale === 1) return view;
+	const y = new Float64Array(view.y.length);
+	for (let i = 0; i < y.length; i++) y[i] = (view.y[i] - origin) * scale;
+	return { ...view, y };
 }
 
 export function plotSeriesForViews(
 	views: readonly WindowedSignalView[],
 	yAxisFor: (view: WindowedSignalView) => YAxisId,
-	origins?: ReadonlyMap<YAxisId, number>
+	transforms?: ReadonlyMap<YAxisId, YTransform>
 ): PlotSeriesConfig[] {
 	return views.flatMap((view) => {
 		if (view.x.length === 0) return [];
 		const yAxis = yAxisFor(view);
-		const origin = origins?.get(yAxis) ?? 0;
-		const shifted = origin === 0 ? view : { ...view, y: shiftY(view.y, origin) };
-		const line = lineSeries(shifted, yAxis);
-		return view.sampled ? [line] : [line, sampleMarkerSeries(shifted, yAxis)];
+		const data = transformY(view, transforms?.get(yAxis) ?? IDENTITY_Y);
+		const line = lineSeries(data, yAxis);
+		return view.sampled ? [line] : [line, sampleMarkerSeries(data, yAxis)];
 	});
 }
 
