@@ -3,7 +3,13 @@ import type { ChartGPUInstance, ChartGPUOptions, ThemeConfig } from 'chartgpu';
 import { AXIS_FONT_SIZE, Y_TICK_COUNT } from '@/lib/plot/plot-axis-layout';
 import { checkWebGpuSupport, type PlotBackend, type PlotFrame } from '@/lib/plot/plot-backend';
 import { SIGNAL_COLORS } from '@/lib/plot/plot-colors';
-import { emptyAxisSeries, type PlotSeriesConfig, plotSeriesForViews } from '@/lib/plot/plot-series';
+import {
+	emptyAxisSeries,
+	IDENTITY_Y,
+	type PlotSeriesConfig,
+	plotSeriesForViews,
+	type YTransform
+} from '@/lib/plot/plot-series';
 import type { PlotTheme } from '@/lib/plot/plot-theme';
 import type { PlotAxisRange } from '@/lib/plot/plot-viewport';
 import { formatAxisTime, type WindowedSignalView } from '@/lib/plot/signal-plot-data';
@@ -25,11 +31,16 @@ export function preloadWebGpuBackend(): void {
 
 // ChartGPU packs Y into float32. Keep the visible values near zero using a multiple
 // of the 1–2–5 tick step, coarse enough to reuse buffers across small pans.
-function yOrigin({ min, max }: PlotAxisRange): number {
+function yTransform({ min, max }: PlotAxisRange): YTransform {
 	const span = max - min;
-	const stride = 10 ** (Math.floor(Math.log10(span)) + 2);
+	if (!(span > 0) || !Number.isFinite(span)) return IDENTITY_Y;
+	const exponent = Math.floor(Math.log10(span));
+	const stride = 10 ** (exponent + 2);
 	const origin = Math.round((min + span / 2) / stride) * stride;
-	return Number.isFinite(origin) ? origin : 0;
+	// ChartGPU estimates slope as scale(1) - scale(0). On wide ranges these
+	// nearly cancel. Rescale by whole decades to preserve the tick grid.
+	const scale = span >= 1e8 ? 10 ** -exponent : 1;
+	return { origin: Number.isFinite(origin) ? origin : 0, scale };
 }
 
 export async function createWebGpuBackend(
@@ -43,7 +54,7 @@ export async function createWebGpuBackend(
 	let seriesCache: {
 		views: readonly WindowedSignalView[];
 		axisIdByKey: ReadonlyMap<string, YAxisId>;
-		origins: Map<YAxisId, number>;
+		transforms: Map<YAxisId, YTransform>;
 		series: PlotSeriesConfig[];
 	} | null = null;
 
@@ -51,26 +62,32 @@ export async function createWebGpuBackend(
 		if (themeCache?.source !== frame.theme) {
 			themeCache = { source: frame.theme, config: chartTheme(frame.theme) };
 		}
-		const origins = new Map<YAxisId, number>();
-		for (const [id, range] of frame.axisRanges) origins.set(id, yOrigin(range));
+		const transforms = new Map<YAxisId, YTransform>();
+		let transformChanged = seriesCache?.transforms.size !== frame.axisRanges.size;
+		for (const [id, range] of frame.axisRanges) {
+			const next = yTransform(range);
+			const prev = seriesCache?.transforms.get(id);
+			if (prev?.origin !== next.origin || prev.scale !== next.scale) transformChanged = true;
+			transforms.set(id, next);
+		}
 		if (
 			seriesCache?.views !== frame.views ||
 			seriesCache.axisIdByKey !== frame.axisIdByKey ||
-			frame.axes.some(({ id }) => origins.get(id) !== seriesCache?.origins.get(id))
+			transformChanged
 		) {
 			const series = plotSeriesForViews(
 				frame.views,
 				(view) => frame.axisIdByKey.get(view.signal.key) ?? PRIMARY_Y_AXIS_ID,
-				origins
+				transforms
 			);
 			seriesCache = {
 				views: frame.views,
 				axisIdByKey: frame.axisIdByKey,
-				origins,
+				transforms,
 				series: series.length > 0 ? series : [emptyAxisSeries(PRIMARY_Y_AXIS_ID)]
 			};
 		}
-		return chartOptions(themeCache.config, frame, seriesCache.series, origins);
+		return chartOptions(themeCache.config, frame, seriesCache.series, transforms);
 	}
 
 	const chart: ChartGPUInstance = await mod.ChartGPU.create(surface, toOptions(initialFrame));
@@ -113,7 +130,7 @@ function chartOptions(
 	theme: ThemeConfig,
 	frame: PlotFrame,
 	series: PlotSeriesConfig[],
-	origins: ReadonlyMap<YAxisId, number>
+	transforms: ReadonlyMap<YAxisId, YTransform>
 ): ChartGPUOptions {
 	const time = frame.timeFormat;
 	return {
@@ -130,13 +147,13 @@ function chartOptions(
 		axes: {
 			y: frame.axes.map(({ id }) => {
 				const range = frame.axisRanges.get(id);
-				const origin = origins.get(id) ?? 0;
+				const { origin, scale } = transforms.get(id) ?? IDENTITY_Y;
 				return {
 					id,
 					type: 'value' as const,
 					position: 'left' as const,
-					min: range && range.min - origin,
-					max: range && range.max - origin,
+					min: range && (range.min - origin) * scale,
+					max: range && (range.max - origin) * scale,
 					tickCount: Y_TICK_COUNT,
 					tickFormatter: () => null
 				};

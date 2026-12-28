@@ -7,6 +7,7 @@ vi.mock('cantraceviewer', () => import('@/test/worker'));
 import { plotGrid } from '@/lib/plot/plot-axis-layout';
 import type { PlotFrame } from '@/lib/plot/plot-backend';
 import { createCanvasBackend } from '@/lib/plot/plot-backend-canvas';
+import { createWebGpuBackend } from '@/lib/plot/plot-backend-webgpu';
 import { mountChart, type RendererState } from '@/lib/plot/plot-chart';
 import type { WindowedSignalView } from '@/lib/plot/signal-plot-data';
 import { PRIMARY_Y_AXIS_ID } from '@/lib/plot/y-axis';
@@ -327,18 +328,14 @@ describe('plot renderer fallback lifecycle', () => {
 	});
 });
 
-describe('Canvas 2D plot backend', () => {
+describe('plot backends', () => {
 	afterEach(() => {
 		vi.unstubAllGlobals();
 	});
 
-	it('splits polylines across non-finite gaps, toggles sample markers, and skips unchanged resizes', () => {
-		installBrowserStubs(undefined);
-		const surface = surfaceWithAttach();
+	function frame(y: Float64Array, sampled = false): PlotFrame {
 		const x = Float64Array.of(0, 50, 100, 150, 200);
-		const y = Float64Array.of(0, 50, Number.NaN, 75, 100);
-
-		const frame = (sampled: boolean): PlotFrame => ({
+		return {
 			theme: {
 				background: '#ffffff',
 				text: '#71717a',
@@ -350,7 +347,7 @@ describe('Canvas 2D plot backend', () => {
 			grid: plotGrid(1),
 			xRange: { min: 0, max: 200 },
 			timeFormat: { mode: 'relative' },
-			axes: [],
+			axes: [{ id: PRIMARY_Y_AXIS_ID, index: 0, signals: [], label: 'Y1', unit: null }],
 			axisRanges: new Map([[PRIMARY_Y_AXIS_ID, { min: 0, max: 100 }]]),
 			views: [
 				{
@@ -363,9 +360,38 @@ describe('Canvas 2D plot backend', () => {
 				}
 			],
 			axisIdByKey: new Map([['sig-1', PRIMARY_Y_AXIS_ID]])
-		});
+		};
+	}
 
-		const backend = createCanvasBackend(surface as unknown as HTMLElement, frame(false));
+	it('keeps WebGPU lines and markers aligned when zooming across large Y ranges', async () => {
+		const plot = frame(Float64Array.of(0, 1e17, 0, -1e17, 0));
+		const setOption = vi.fn();
+		chartGpuMock.create.mockResolvedValueOnce({ setOption, dispose() {} });
+		const backend = await createWebGpuBackend(createSurface() as unknown as HTMLElement, plot);
+		for (const [limit, expected] of [
+			[2e18, 0.525],
+			[2e17, 0.75]
+		]) {
+			const axisRanges = new Map([[PRIMARY_Y_AXIS_ID, { min: -limit, max: limit }]]);
+			backend!.render({ ...plot, axisRanges });
+			const { axes, series } = setOption.mock.lastCall![0];
+			const { min, max } = axes.y[0];
+			// ChartGPU infers the slope from the positions of zero and one.
+			const position = (y: number) => (y - min) / (max - min);
+			const slope = position(1) - position(0);
+			expect(series).toHaveLength(2);
+			for (const { data } of series) {
+				expect(position(0) + slope * Math.fround(data.y[1])).toBeCloseTo(expected, 5);
+			}
+		}
+		backend!.dispose();
+	});
+
+	it('splits polylines across non-finite gaps, toggles sample markers, and skips unchanged resizes', () => {
+		installBrowserStubs(undefined);
+		const surface = surfaceWithAttach();
+		const y = Float64Array.of(0, 50, Number.NaN, 75, 100);
+		const backend = createCanvasBackend(surface as unknown as HTMLElement, frame(y));
 		expect(lastCanvas.width).toBe(1600);
 		expect(lastCanvas.height).toBe(800);
 		expect(drawCalls).toContainEqual({ op: 'setTransform', args: [2, 0, 0, 2, 0, 0] });
@@ -389,7 +415,7 @@ describe('Canvas 2D plot backend', () => {
 
 		// Deep sub-ms zoom suppresses repeated formatted millisecond X labels.
 		drawCalls = [];
-		backend.render({ ...frame(true), xRange: { min: 10.1, max: 10.4 } });
+		backend.render({ ...frame(y, true), xRange: { min: 10.1, max: 10.4 } });
 		const xLabels = drawCalls.filter((call) => call.op === 'fillText').map((call) => call.args[0]);
 		expect(new Set(xLabels).size).toBe(xLabels.length);
 		expect(drawCalls.filter((call) => call.op === 'arc')).toHaveLength(0);
