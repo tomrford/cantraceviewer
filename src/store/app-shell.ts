@@ -1,6 +1,3 @@
-// Page-level UI orchestration: trace opening (file, drop, demo preset), trace
-// session setup, the walkthrough and which overlay is open.
-// Handlers run outside React render, so they read current state with getState().
 import { toast } from 'sonner';
 
 import { preloadWebGpuBackend } from '@/lib/plot/plot-backend-webgpu';
@@ -142,7 +139,6 @@ export function openDemoTrace(): Promise<void> {
 async function withTraceLock(open: () => Promise<unknown>): Promise<void> {
 	if (appStore.getState().openingTrace) return;
 	update({ openingTrace: true });
-	// ChartGPU is the one lazy chunk: fetch it as a trace opens only if WebGPU is available.
 	preloadWebGpuBackend();
 	try {
 		await open();
@@ -153,7 +149,6 @@ async function withTraceLock(open: () => Promise<unknown>): Promise<void> {
 	}
 }
 
-/** Resolves to whether the trace opened. */
 async function loadTrace(file: File): Promise<boolean> {
 	if (!(await loadTraceFile(file))) return false;
 	const { traceWarning } = appStore.getState();

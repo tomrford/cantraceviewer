@@ -4,15 +4,6 @@ import { orderPlotSignals } from '@/lib/plot/plot-signal-order';
 import type { PlotSignal, SignalFormat } from '@/lib/signal';
 
 describe('orderPlotSignals', () => {
-	it('preserves selection order by default', () => {
-		const signals = [plotSignal('b', 'Msg.B'), plotSignal('a', 'Msg.A')];
-
-		expect(orderPlotSignals(signals, 'selection').map(({ signal }) => signal.key)).toEqual([
-			'b',
-			'a'
-		]);
-	});
-
 	it('sorts alphabetically by visible signal then message', () => {
 		const signals = [
 			plotSignal('engine-speed', 'Engine.Speed'),

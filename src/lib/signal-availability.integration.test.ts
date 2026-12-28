@@ -1,17 +1,17 @@
 import { readFile } from 'node:fs/promises';
 
-import type { CanTraceClient } from 'cantraceviewer';
 import { afterAll, afterEach, expect, it, vi } from 'vitest';
+
+vi.mock('cantraceviewer', () => import('@/test/worker'));
 
 import {
 	buildSelectorSearchIndexes,
 	type SelectorListRow,
 	selectorRows
 } from '@/lib/selector-list';
-import { closeTrace } from '@/lib/wasm';
 import { mountWebMcp } from '@/lib/webmcp';
 import type { WebMcpTool } from '@/lib/webmcp-tools';
-import { resetPersistentData } from '@/store/app-shell';
+import { openTraceFile, resetPersistentData } from '@/store/app-shell';
 import { addDbcFiles, resetDbcLibrary } from '@/store/dbc-files';
 import {
 	clearSelectedSignals,
@@ -20,27 +20,6 @@ import {
 	toggleSignal
 } from '@/store/plot-data';
 import { appStore, update } from '@/store/store';
-import { loadTraceFile } from '@/store/trace-file';
-
-// Replace only the browser Worker transport; exercise the core package and app stores.
-const transport = vi.hoisted(() => ({ client: null as CanTraceClient | null }));
-vi.mock('cantraceviewer', async () => {
-	const pkg = await import('cantraceviewer/node');
-	return {
-		...pkg,
-		createCanTraceClient: async (limits: Parameters<typeof pkg.createCanTraceClient>[0]) => {
-			transport.client = await pkg.createCanTraceClient(limits);
-			return transport.client;
-		}
-	};
-});
-vi.mock('@/lib/dbc-library', async (importOriginal) => ({
-	...(await importOriginal<typeof import('@/lib/dbc-library')>()),
-	putStoredDbcs: vi.fn(async () => {}),
-	listStoredDbcs: vi.fn(async () => []),
-	deleteStoredDbc: vi.fn(async () => {}),
-	resetStoredDbcs: vi.fn(async () => {})
-}));
 
 const tools = new Map<string, WebMcpTool>();
 const unmount = mountWebMcp({
@@ -48,13 +27,7 @@ const unmount = mountWebMcp({
 		tools.set(tool.name, tool);
 	}
 });
-afterAll(async () => {
-	unmount();
-	const { trace } = appStore.getState();
-	if (trace) await closeTrace(trace.handle);
-	update({ trace: null, openingTrace: false, traceError: null });
-	await transport.client?.close();
-});
+afterAll(unmount);
 afterEach(async () => {
 	clearSelectedSignals();
 	await resetDbcLibrary();
@@ -62,7 +35,8 @@ afterEach(async () => {
 
 async function loadTrace(name: string, text?: string) {
 	const bytes = text ?? (await readFile(`wasm/tests/fixtures/${name}`));
-	expect(await loadTraceFile(new File([bytes], name))).toBe(true);
+	await openTraceFile(new File([bytes], name));
+	expect(appStore.getState().traceError).toBeNull();
 }
 
 async function search(query = '') {

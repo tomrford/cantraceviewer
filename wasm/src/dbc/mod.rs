@@ -733,26 +733,45 @@ mod tests {
     }
 
     #[test]
-    fn attaches_inline_value_descriptions() {
+    fn attaches_escaped_labels_and_accepts_colonless_float_types() {
         let dbc = Dbc::parse(
-            r#"
-VERSION "1.0"
-BO_ 100 Example: 8 ECU
- SG_ State : 0|8@1+ (1,0) [0|255] "" DASH
-VAL_ 100 State 0 "Off" 1 "On";
-"#,
+            r#"BO_ 100 Example: 9 ECU
+ SG_ State : 0|8@1- (1,0) [0|0] "" DASH
+ SG_ Temperature : 8|64@1+ (1,0) [0|0] "" DASH
+VAL_ 100 State -1 "State \"On\" \\ A" 0 "Off";
+SIG_VALTYPE_ 100 Temperature 2;"#,
         )
         .unwrap();
+        let signals = &dbc.messages[0].signals;
+        let labels = signals[0].value_descriptions.as_deref().unwrap();
+        assert_eq!(labels[0].raw_value, -1);
+        assert_eq!(labels[0].label, r#"State "On" \ A"#);
+        assert_eq!(labels[1].label, "Off");
+        assert_eq!(signals[1].value_type, ValueType::Float64);
+    }
 
-        let descriptions = dbc.messages[0].signals[0]
-            .value_descriptions
-            .as_deref()
-            .unwrap();
-        assert_eq!(descriptions.len(), 2);
-        assert_eq!(descriptions[0].raw_value, 0);
-        assert_eq!(descriptions[0].label, "Off");
-        assert_eq!(descriptions[1].raw_value, 1);
-        assert_eq!(descriptions[1].label, "On");
+    #[test]
+    fn positions_malformed_value_records() {
+        for record in [
+            r#"VAL_ 100 State 0 Off;"#,
+            r#"VAL_ 100 State 0x1 "Off";"#,
+            r#"VAL_ 100 State 9007199254740992 "Too Big";"#,
+            r#"VAL_TABLE_ ;"#,
+            r#"VAL_TABLE_ State 0 "Off;"#,
+            "SIG_VALTYPE_ 100 State : 3;",
+        ] {
+            let text = format!(
+                "BO_ 100 Example: 8 ECU\n SG_ State : 0|8@1- (1,0) [0|0] \"\" DASH\n{record}"
+            );
+            let error = Dbc::parse(&text).unwrap_err().to_string();
+            assert!(
+                error.contains(&format!(
+                    "3:1: {}",
+                    record.split_whitespace().next().unwrap()
+                )),
+                "{error}"
+            );
+        }
     }
 
     #[test]

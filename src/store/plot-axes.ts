@@ -38,8 +38,3 @@ export function assignToNewAxis(signalKey: string): void {
 	const id = addAxis();
 	if (id !== null) assignAxis(signalKey, id);
 }
-
-export function resetAxes(): void {
-	const { axisIds, axisAssignment } = appStore.getInitialState();
-	update({ axisIds, axisAssignment });
-}

@@ -21,16 +21,7 @@ const trace = await client.openTrace('asc', await traceFile.arrayBuffer());
 
 const message = catalog.messages[0];
 const signal = message.signals[0];
-const series = await client.getSignalValues(
-	dbc,
-	trace.handle,
-	{
-		canId: message.canId,
-		isExtended: message.isExtended,
-		sizeBytes: message.sizeBytes
-	},
-	signal.name
-);
+const series = await client.getSignalValues(dbc, trace.handle, message, signal.name);
 
 await client.closeTrace(trace.handle);
 await client.closeDbc(dbc);
@@ -51,16 +42,7 @@ const client = createDirectClient(wasm);
 const { handle: dbc, catalog } = client.openDbc(dbcText);
 const trace = client.openTrace('blf', traceBytes);
 const message = catalog.messages[0];
-const series = client.getSignalValues(
-	dbc,
-	trace.handle,
-	{
-		canId: message.canId,
-		isExtended: message.isExtended,
-		sizeBytes: message.sizeBytes
-	},
-	message.signals[0].name
-);
+const series = client.getSignalValues(dbc, trace.handle, message, message.signals[0].name);
 
 client.closeTrace(trace.handle);
 client.closeDbc(dbc);
@@ -81,19 +63,20 @@ import { readFile } from 'node:fs/promises';
 import { createCanTraceClient } from 'cantraceviewer/node';
 
 const client = await createCanTraceClient();
-const { handle: dbc, catalog } = await client.openDbc(await readFile('network.dbc'));
-const file = await readFile('drive.blf');
-const buffer = Uint8Array.from(file).buffer;
-const trace = await client.openTrace('blf', buffer);
-
-// Decode as in the browser example, using dbc and trace.handle.
+const file = await readFile('drive.mf4');
+const trace = await client.openTrace('mf4', Uint8Array.from(file).buffer);
+const signal = trace.mf4Catalog?.groups[0]?.signals[0];
+if (signal) {
+	const series = await client.getMf4SignalValues(trace.handle, signal.id);
+}
 
 await client.closeTrace(trace.handle);
-await client.closeDbc(dbc);
 await client.close();
 ```
 
 The copy in this example creates an exact `ArrayBuffer`. If a Node buffer already spans an ordinary `ArrayBuffer` exactly, that underlying buffer can be passed directly.
+
+Native MF4 channels use the signal ID from the open trace and require no DBC. For unfinalized CANedge logs, recovery can discard an incomplete final record. Check `trace.warnings` and expect ambiguous layouts to fail.
 
 ## Parsing limits
 

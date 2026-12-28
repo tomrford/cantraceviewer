@@ -32,16 +32,3 @@ pub(crate) fn parse_quoted(cursor: &str) -> Result<(String, &str), DbcError> {
 
     Err(DbcError::InvalidQuotedString)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_escaped_quoted_string() {
-        let (parsed, cursor) = parse_quoted("\"State \\\"On\\\" \\\\ A\" tail").unwrap();
-
-        assert_eq!(parsed, "State \"On\" \\ A");
-        assert_eq!(cursor, " tail");
-    }
-}

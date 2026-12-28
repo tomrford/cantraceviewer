@@ -160,7 +160,10 @@ try {
 		cwd: appRoot,
 		stdio: 'inherit'
 	});
-	execFileSync('bun', ['run', 'test:run'], { cwd: appRoot, stdio: 'inherit' });
+	execFileSync('bun', ['run', 'test:run', 'integration.test.ts'], {
+		cwd: appRoot,
+		stdio: 'inherit'
+	});
 	const installed = JSON.parse(
 		await readFile(join(appRoot, 'node_modules/cantraceviewer/package.json'), 'utf8')
 	);

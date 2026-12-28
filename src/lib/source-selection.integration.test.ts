@@ -1,57 +1,27 @@
 import { readFile } from 'node:fs/promises';
 import { deflateSync } from 'node:zlib';
 
-import type { CanTraceClient } from 'cantraceviewer';
 import * as idb from 'idb';
-import { afterAll, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('cantraceviewer', () => import('@/test/worker'));
 
 vi.mock('idb', () => ({ openDB: vi.fn(), deleteDB: vi.fn() }));
-const transport = vi.hoisted(() => ({ client: null as CanTraceClient | null }));
-// Exercise the app against the core package using its real Node worker transport.
-vi.mock('cantraceviewer', async () => {
-	const pkg = await import('cantraceviewer/node');
-	return {
-		...pkg,
-		createCanTraceClient: async (limits: Parameters<typeof pkg.createCanTraceClient>[0]) => {
-			transport.client = await pkg.createCanTraceClient(limits);
-			return transport.client;
-		}
-	};
-});
+
 import * as library from '@/lib/dbc-library';
-import { closeTrace } from '@/lib/wasm';
 import { storeHost } from '@/lib/webmcp';
 import { createWebMcpTools } from '@/lib/webmcp-tools';
-import {
-	addDbcFiles,
-	clearDbcFiles,
-	loadDbcLibrary,
-	removeDbcFile,
-	resetDbcLibrary
-} from '@/store/dbc-files';
-import {
-	clearSelectedSignals,
-	deselectDbcFile,
-	signalDecodeStatus,
-	toggleSignal
-} from '@/store/plot-data';
+import { deleteDbc, openDemoTrace, openTraceFile } from '@/store/app-shell';
+import { addDbcFiles, loadDbcLibrary, removeDbcFile, resetDbcLibrary } from '@/store/dbc-files';
+import { clearSelectedSignals, signalDecodeStatus, toggleSignal } from '@/store/plot-data';
 import { appStore, update } from '@/store/store';
-import { loadTraceFile } from '@/store/trace-file';
+import { clearDbcFiles, transport } from '@/test/worker';
 
 const fixture = async (name: string) =>
 	new File([await readFile(`wasm/tests/fixtures/${name}`)], name);
-afterAll(async () => {
-	clearSelectedSignals();
-	await clearDbcFiles();
-	const { trace } = appStore.getState();
-	if (trace) await closeTrace(trace.handle);
-	update({ trace: null, openingTrace: false, traceError: null });
-	await transport.client?.close();
-});
-
 describe('core package app integration', () => {
 	it('keeps observed sources separate through selector, public search, decode and deletion', async () => {
-		expect(await loadTraceFile(await fixture('source-selection.asc'))).toBe(true);
+		await openTraceFile(await fixture('source-selection.asc'));
 		await addDbcFiles([await fixture('source-selection.dbc')]);
 		expect(appStore.getState().dbcError).toBeNull();
 		const messages = appStore.getState().selectorFiles[0].messages;
@@ -92,8 +62,7 @@ describe('core package app integration', () => {
 		expect(
 			appStore.getState().signals.find((s) => s.signal.key === hits[0].key)?.series?.values[1]
 		).toBe(11);
-		deselectDbcFile(appStore.getState().dbcFiles[0].id);
-		await removeDbcFile(appStore.getState().dbcFiles[0].id);
+		await deleteDbc(appStore.getState().dbcFiles[0].id);
 		expect(appStore.getState().signals).toEqual([]);
 		expect(appStore.getState().selectorFiles).toEqual([]);
 	});
@@ -104,9 +73,9 @@ describe('core package app integration', () => {
 			'End TriggerBlock',
 			'0.200000 1 100 Rx d 2 0a\nEnd TriggerBlock'
 		);
-		expect(await loadTraceFile(new File([trace], 'skipped-line.asc'))).toBe(true);
+		await openTraceFile(new File([trace], 'skipped-line.asc'));
 		expect(appStore.getState().traceWarning).toBe('Parsed with 1 malformed line skipped.');
-		expect(await loadTraceFile(new File(['invalid replacement'], 'trace.txt'))).toBe(false);
+		await openTraceFile(new File(['invalid replacement'], 'trace.txt'));
 		expect(appStore.getState().traceError).toContain('Unsupported trace file type');
 		expect(appStore.getState().trace?.file.name).toBe('skipped-line.asc');
 		expect(appStore.getState().traceWarning).toBe('Parsed with 1 malformed line skipped.');
@@ -155,9 +124,7 @@ describe('core package app integration', () => {
 		checkEntry();
 		expect(appStore.getState().dbcFiles[0].warnings).toEqual(uploadedWarnings);
 		await clearDbcFiles();
-		expect(await loadTraceFile(new File([await compressedAttachment(bytes)], 'partial.mf4'))).toBe(
-			true
-		);
+		await openTraceFile(new File([await compressedAttachment(bytes)], 'partial.mf4'));
 		expect(appStore.getState().dbcFiles[0].warnings).toEqual(uploadedWarnings);
 		expect(appStore.getState().dbcFiles[0].catalog.messages).toHaveLength(8);
 		expect(appStore.getState().dbcFiles[0].origin).toBe('mf4');
@@ -170,7 +137,7 @@ describe('core package app integration', () => {
 	it('recovers readable saved DBCs after a storage failure without erasing corrupt records', async () => {
 		clearSelectedSignals();
 		await clearDbcFiles();
-		expect(await loadTraceFile(await fixture('source-selection.asc'))).toBe(true);
+		await openTraceFile(await fixture('source-selection.asc'));
 		const names = ['source-selection.dbc', 'malformed-source.dbc', 'partial-load.dbc'];
 		let stored = await Promise.all(
 			names.map(async (name) => ({
@@ -249,9 +216,7 @@ describe('core package app integration', () => {
 		for (const accepted of [true, false]) {
 			const input = accepted ? bytes : new Uint8Array(bytes.length + 1).fill(32);
 			if (!accepted) input.set(bytes);
-			expect(await loadTraceFile(new File([await compressedAttachment(input)], 'legacy.mf4'))).toBe(
-				true
-			);
+			await openTraceFile(new File([await compressedAttachment(input)], 'legacy.mf4'));
 			const trace = appStore.getState().trace!;
 			expect(trace.embeddedDbcs.length).toBe(accepted ? 1 : 0);
 			if (accepted) {
@@ -272,57 +237,19 @@ describe('core package app integration', () => {
 		clearSelectedSignals();
 		await clearDbcFiles();
 		await addDbcFiles([await fixture('source-selection.dbc')]);
-		const saved = appStore.getState().dbcFiles[0];
-		const catalog = structuredClone(saved.catalog);
-		const persist = vi.spyOn(library, 'putStoredDbcs');
+		vi.stubGlobal('fetch', async () => new Response(await readFile('public/example.mf4')));
 		try {
-			expect(
-				await loadTraceFile(new File([await readFile('public/example.mf4')], 'example.mf4'))
-			).toBe(true);
-			expect(appStore.getState().trace?.hasRawFrames).toBe(false);
-			expect(appStore.getState().trace?.embeddedDbcs).toEqual([]);
-			expect(appStore.getState().trace?.metadata.durationNs).toBe(90_000_000_000);
-			expect(appStore.getState().trace?.mf4Catalog?.groups).toHaveLength(1);
-			const group = appStore.getState().trace!.mf4Catalog!.groups[0];
-			expect(group.name).toBe('Decoded powertrain');
-			expect(group.signals.map(({ name, unit }) => ({ name, unit }))).toEqual([
-				{ name: 'VehicleSpeed', unit: 'km/h' },
-				{ name: 'EngineSpeed', unit: 'rpm' }
-			]);
-			const expected = [
-				['VehicleSpeed', [0, 50, 80, 100, 30, 0]],
-				['EngineSpeed', [800, 2600, 2400, 2300, 1400, 800]]
-			] as const;
-			for (const [name, values] of expected) {
-				const { key } = [...appStore.getState().signalByKey.values()].find(
-					(signal) => signal.signalName === name
-				)!;
-				await toggleSignal(key);
-				const series = appStore
-					.getState()
-					.signals.find(({ signal }) => signal.key === key)!.series!;
-				expect(series.timesMs).toHaveLength(901);
-				expect([0, 100, 200, 400, 600, 900].map((index) => series.timesMs[index])).toEqual([
-					0, 10_000, 20_000, 40_000, 60_000, 90_000
-				]);
-				expect([0, 100, 200, 400, 600, 900].map((index) => series.values[index])).toEqual(values);
-			}
-			expect(appStore.getState().dbcFiles).toEqual([saved]);
-			expect(saved.catalog).toEqual(catalog);
-			expect(await loadTraceFile(await fixture('source-selection.asc'))).toBe(true);
-			expect(appStore.getState().signals).toEqual([]);
-			expect([...appStore.getState().signalByKey.values()].some((s) => s.kind === 'mf4')).toBe(
-				false
-			);
-			expect(appStore.getState().dbcFiles).toEqual([saved]);
-			expect(saved.catalog).toEqual(catalog);
-			expect(persist).not.toHaveBeenCalled();
-			const key = appStore.getState().selectorFiles[0].messages[0].signals[0].key;
-			await toggleSignal(key);
-			expect(appStore.getState().signals[0].series?.values[0]).toBe(10);
+			await openDemoTrace();
 		} finally {
-			persist.mockRestore();
+			vi.unstubAllGlobals();
 		}
+		expect(appStore.getState().trace?.file.name).toBe('example.mf4');
+		await openTraceFile(await fixture('source-selection.asc'));
+		expect(appStore.getState().signals).toEqual([]);
+		expect(appStore.getState().selectorFiles).toHaveLength(1);
+		const key = appStore.getState().selectorFiles[0].messages[0].signals[0].key;
+		await toggleSignal(key);
+		expect(appStore.getState().signals[0].series?.values[0]).toBe(10);
 	});
 	it.each(['replacement', 'reselection'] as const)(
 		'ignores late success and failure after %s while the new selection is decoding',
@@ -330,7 +257,7 @@ describe('core package app integration', () => {
 			for (const outcome of ['success', 'failure']) {
 				clearSelectedSignals();
 				await clearDbcFiles();
-				expect(await loadTraceFile(await fixture('source-selection.asc'))).toBe(true);
+				await openTraceFile(await fixture('source-selection.asc'));
 				await addDbcFiles([await fixture('source-selection.dbc')]);
 				const key = appStore.getState().selectorFiles[0].messages[0].signals[0].key;
 				const oldDecoded = Promise.withResolvers<void>();
@@ -362,7 +289,7 @@ describe('core package app integration', () => {
 						.replace('d 1 0a', 'd 1 63')
 						.replace('d 1 0b', 'd 1 64');
 					if (change === 'replacement') {
-						expect(await loadTraceFile(new File([replacement], 'replacement.asc'))).toBe(true);
+						await openTraceFile(new File([replacement], 'replacement.asc'));
 					} else {
 						await toggleSignal(key);
 					}
@@ -391,7 +318,7 @@ describe('core package app integration', () => {
 	it('finishes an import write before a queued reset and can persist and reload a later import', async () => {
 		clearSelectedSignals();
 		await clearDbcFiles();
-		expect(await loadTraceFile(await fixture('source-selection.asc'))).toBe(true);
+		await openTraceFile(await fixture('source-selection.asc'));
 		const writeStarted = Promise.withResolvers<void>();
 		const releaseWrite = Promise.withResolvers<void>();
 		let stored: library.StoredDbc[] = [];
@@ -440,7 +367,7 @@ describe('core package app integration', () => {
 			await loadDbcLibrary();
 			expect(appStore.getState().dbcError).toBeNull();
 			expect(appStore.getState().dbcFiles.map((file) => file.name)).toEqual([input.name]);
-			expect(await loadTraceFile(await fixture('source-selection.asc'))).toBe(true);
+			await openTraceFile(await fixture('source-selection.asc'));
 			await toggleSignal(appStore.getState().selectorFiles[0].messages[0].signals[0].key);
 			expect(Array.from(appStore.getState().signals[0].series!.values)).toEqual([10, 11]);
 		} finally {

@@ -1,5 +1,3 @@
-// How each derived part of the app state is computed from its inputs. `withDerived` in store.ts
-// decides when, and in what order. Nothing here reads the store.
 import { displayDbcName } from '@/lib/dbc-file-types';
 import { type PlotGrid, plotGrid } from '@/lib/plot/plot-axis-layout';
 import { signalColor } from '@/lib/plot/plot-colors';
@@ -71,7 +69,6 @@ export type SelectedSignalState = {
 
 export type PlotAxisView = YAxisGroup<DecodedPlotSignal> & { unit: string | null; label: string };
 
-/** Plot geometry derived from the plotted signals, axis layout and open trace. Read-only. */
 export type PlotModelState = {
 	/** Plottable signals (decoded, non-empty) in legend order. Unchanged signals keep identity. */
 	views: DecodedPlotSignal[];
@@ -142,7 +139,6 @@ function mf4SelectorFiles(trace: TraceFileEntry | null): SelectorDbcFile[] {
 	];
 }
 
-/** Keys are JSON arrays: a message key, then that plus the signal for each of its signals. */
 export function catalogState(
 	files: DbcFileEntry[],
 	trace: TraceFileEntry | null,
@@ -316,7 +312,6 @@ export function axisFitRange(
 	return fullDomain === null ? null : { min: fullDomain.yMin, max: fullDomain.yMax };
 }
 
-/** `axisRanges` holds the non-primary fit ranges with the Y window applied, plus the primary axis. */
 export function viewportState(
 	viewportMode: ViewportMode,
 	yWindow: PlotYWindow,
@@ -337,7 +332,6 @@ export function viewportState(
 	return { activeViewport, isFitAll: viewportMode.mode === 'fit', axisRanges };
 }
 
-/** Keep the legend readout on a crosshair that exists, or on C1 when there are none. */
 export function readoutMode(
 	crosshairs: PlotCrosshair[],
 	mode: LegendCrosshairMode

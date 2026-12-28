@@ -1,22 +1,7 @@
 import { generateValueAxisTicks as chartGpuValueAxisTicks } from 'chartgpu';
 import { describe, expect, it } from 'vitest';
 
-import {
-	axisGutterOffset,
-	axisTicks,
-	axisTicksAtRatios,
-	generateValueAxisTicks,
-	Y_AXIS_GUTTER
-} from '@/lib/plot/plot-axis-layout';
-
-describe('axisGutterOffset', () => {
-	it('places the primary axis innermost and stacks later axes outwards', () => {
-		expect(axisGutterOffset(0, 1)).toBe(0);
-		expect(axisGutterOffset(0, 3)).toBe(Y_AXIS_GUTTER * 2);
-		expect(axisGutterOffset(1, 3)).toBe(Y_AXIS_GUTTER);
-		expect(axisGutterOffset(2, 3)).toBe(0);
-	});
-});
+import { axisTicks, axisTicksAtRatios, generateValueAxisTicks } from '@/lib/plot/plot-axis-layout';
 
 describe('axisTicks', () => {
 	it('matches ChartGPU nice ticks and walks them top-down', () => {

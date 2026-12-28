@@ -5,7 +5,7 @@ import type { DecodedPlotSignal, SignalFormat } from '@/lib/signal';
 import { type ModelContext, mountWebMcp, storeHost } from '@/lib/webmcp';
 import { createWebMcpTools, type WebMcpHost } from '@/lib/webmcp-tools';
 import type { TraceFileEntry } from '@/store/derive';
-import { addAxis, removeAxis, resetAxes } from '@/store/plot-axes';
+import { addAxis, removeAxis } from '@/store/plot-axes';
 import { setViewport } from '@/store/plot-view';
 import { appStore, update } from '@/store/store';
 
@@ -182,7 +182,6 @@ describe('WebMCP numerical analysis', () => {
 
 describe('WebMCP shared plot', () => {
 	afterEach(() => {
-		resetAxes();
 		update(appStore.getInitialState());
 	});
 
