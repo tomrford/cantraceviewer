@@ -98,6 +98,17 @@ export function createDirectClient(
 		},
 		getSignalValues(dbcHandle, traceHandle, messageIdentity, signalName, source) {
 			assertClientOpen();
+			const { canId, isExtended, sizeBytes } = messageIdentity;
+			if (
+				typeof isExtended !== 'boolean' ||
+				!Number.isInteger(canId) ||
+				canId < 0 ||
+				canId > (isExtended ? 0x1fffffff : 0x7ff) ||
+				!Number.isInteger(sizeBytes) ||
+				sizeBytes < 0 ||
+				sizeBytes > 0xffff
+			)
+				throw new Error('Invalid CAN message identity');
 			const dbc = handles.payload('dbc', dbcHandle);
 			const trace = handles.payload('trace', traceHandle);
 			if (
@@ -113,9 +124,9 @@ export function createDirectClient(
 			return unpackSeries(
 				dbc.decodeSignal(
 					trace,
-					messageIdentity.canId,
-					messageIdentity.isExtended,
-					messageIdentity.sizeBytes,
+					canId,
+					isExtended,
+					sizeBytes,
 					signalName,
 					source?.channel ?? undefined,
 					source?.direction
@@ -125,6 +136,8 @@ export function createDirectClient(
 		getMf4SignalValues(traceHandle, signalId) {
 			assertClientOpen();
 			const trace = handles.payload('trace', traceHandle);
+			if (!Number.isInteger(signalId) || signalId < 0 || signalId > 0xffffffff)
+				throw new Error('Invalid MF4 signal ID');
 			return unpackSeries(trace.decodeMf4Signal(signalId));
 		},
 		close() {

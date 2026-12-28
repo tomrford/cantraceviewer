@@ -11,7 +11,7 @@ import {
 import { closeTrace } from '@/lib/wasm';
 import { mountWebMcp } from '@/lib/webmcp';
 import type { WebMcpTool } from '@/lib/webmcp-tools';
-import { resetPersistentData, startTraceSession } from '@/store/app-shell';
+import { resetPersistentData } from '@/store/app-shell';
 import { addDbcFiles, resetDbcLibrary } from '@/store/dbc-files';
 import {
 	clearSelectedSignals,
@@ -63,7 +63,6 @@ afterEach(async () => {
 async function loadTrace(name: string, text?: string) {
 	const bytes = text ?? (await readFile(`wasm/tests/fixtures/${name}`));
 	expect(await loadTraceFile(new File([bytes], name))).toBe(true);
-	await startTraceSession();
 }
 
 async function search(query = '') {

@@ -25,6 +25,7 @@ export function SignalPlotAxes() {
 					axis.id === PRIMARY_Y_AXIS_ID
 						? primaryTicks
 						: axisTicksAtRatios(ranges.get(axis.id) ?? null, ratios);
+				const step = ticks.length > 1 ? ticks[0].value - ticks[1].value : 0;
 				return (
 					<div
 						key={axis.id}
@@ -38,7 +39,7 @@ export function SignalPlotAxes() {
 					>
 						<span className="absolute inset-y-0 right-0 border-r border-border" />
 						{ticks.map((tick) => {
-							const text = formatAxisValue(tick.value);
+							const text = formatAxisValue(tick.value, step);
 							return (
 								text !== null && (
 									<span

@@ -218,25 +218,36 @@ export function formatTimeDelta(valueMs: number): string {
 }
 
 function secondsText(seconds: number): string {
+	seconds = Math.round(seconds * 1000) / 1000;
 	if (seconds < 60) return `${seconds.toFixed(3)}s`;
 	const minutes = Math.floor(seconds / 60);
 	return `${minutes}m ${(seconds - minutes * 60).toFixed(3)}s`;
 }
 
-export function formatAxisValue(value: number): string | null {
+const axisFormatters = new Map<number, Intl.NumberFormat>();
+
+export function formatAxisValue(value: number, step = 0): string | null {
 	if (!Number.isFinite(value)) return null;
-	if (Object.is(value, -0) || Math.abs(value) < 1e-12) return '0';
+	if (value === 0 || (!step && Math.abs(value) < 1e-12)) return '0';
 
 	const magnitude = Math.abs(value);
 	if (magnitude >= 1_000_000 || magnitude < 0.001) {
-		return value.toExponential(2);
+		const digits = step > 0 ? Math.floor(Math.log10(magnitude)) - Math.floor(Math.log10(step)) : 2;
+		return value.toExponential(Math.min(16, Math.max(2, digits)));
 	}
 
-	const maximumFractionDigits = magnitude >= 100 ? 0 : magnitude >= 10 ? 1 : 3;
-	return new Intl.NumberFormat('en-US', {
-		maximumFractionDigits,
-		useGrouping: false
-	}).format(value);
+	const compact = magnitude >= 100 ? 0 : magnitude >= 10 ? 1 : 3;
+	const digits = step > 0 ? Math.max(compact, Math.ceil(-Math.log10(step) - 1e-9)) : compact;
+	if (digits > 20) return String(value);
+	let formatter = axisFormatters.get(digits);
+	if (!formatter) {
+		formatter = new Intl.NumberFormat('en-US', {
+			maximumFractionDigits: digits,
+			useGrouping: false
+		});
+		axisFormatters.set(digits, formatter);
+	}
+	return formatter.format(value);
 }
 
 type ViewDomain = { xMin: number; xMax: number; yMin: number; yMax: number };

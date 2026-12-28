@@ -8,8 +8,8 @@ import {
 	storedDbcId
 } from '@/lib/dbc-library';
 import { assertFileSizeWithinLimit, DBC_MAX_FILE_BYTES } from '@/lib/file-limits';
-import { closeDbc, type EmbeddedDbc, openDbc } from '@/lib/wasm';
-import type { DbcFileEntry } from '@/store/derive';
+import { closeDbc, closeTrace, openDbc } from '@/lib/wasm';
+import type { DbcFileEntry, TraceFileEntry } from '@/store/derive';
 import { appStore, update } from '@/store/store';
 
 let libraryOperation = Promise.resolve();
@@ -25,10 +25,6 @@ export async function removeDbcFile(id: string): Promise<void> {
 	update({ dbcFiles: appStore.getState().dbcFiles.filter((file) => file.id !== id) });
 	await closeDbc(entry.handle);
 	if (entry.origin === 'library') await deleteStoredDbc(entry.id);
-}
-
-export function addTransientDbcs(ownerTraceId: number, dbcs: EmbeddedDbc[]): Promise<void> {
-	return runLibraryOperation(() => importTransientDbcs(ownerTraceId, dbcs));
 }
 
 export async function clearDbcFiles(): Promise<void> {
@@ -84,25 +80,38 @@ async function importFiles(files: Iterable<File>): Promise<void> {
 	}
 }
 
-async function importTransientDbcs(ownerTraceId: number, dbcs: EmbeddedDbc[]): Promise<void> {
-	update({ dbcError: null });
-	const { dbcFiles } = appStore.getState();
-	const removed = dbcFiles.filter((file) => file.origin === 'mf4');
-	if (removed.length > 0) {
-		update({ dbcFiles: dbcFiles.filter((file) => file.origin !== 'mf4') });
-		await closeEntries(removed);
-	}
-	const entries: DbcFileEntry[] = [];
-	try {
-		for (const [index, dbc] of dbcs.entries()) {
-			const stored = { id: `mf4:${ownerTraceId}:${index}`, name: dbc.name, bytes: dbc.bytes };
-			entries.push(await openStoredDbc(stored, 'mf4'));
+export function replaceTrace(trace: TraceFileEntry): Promise<void> {
+	return runLibraryOperation(async () => {
+		const entries: DbcFileEntry[] = [];
+		let dbcError = null;
+		try {
+			for (const [index, dbc] of trace.embeddedDbcs.entries()) {
+				const stored = { id: `mf4:${trace.id}:${index}`, name: dbc.name, bytes: dbc.bytes };
+				entries.push(await openStoredDbc(stored, 'mf4'));
+			}
+		} catch (error) {
+			await closeEntries(entries);
+			entries.length = 0;
+			dbcError = error instanceof Error ? error.message : 'Embedded DBC load failed';
 		}
-		update({ dbcFiles: [...appStore.getState().dbcFiles, ...entries] });
-	} catch (error) {
-		await closeEntries(entries);
-		update({ dbcError: error instanceof Error ? error.message : 'Embedded DBC load failed' });
-	}
+
+		const { trace: previous, dbcFiles } = appStore.getState();
+		const removed = dbcFiles.filter((file) => file.origin === 'mf4');
+		const { selected, axisIds, axisAssignment } = appStore.getInitialState();
+		update({
+			trace,
+			selected,
+			axisIds,
+			axisAssignment,
+			dbcError,
+			dbcFiles:
+				removed.length || entries.length
+					? [...dbcFiles.filter((file) => file.origin === 'library'), ...entries]
+					: dbcFiles
+		});
+
+		await Promise.all([previous && closeTrace(previous.handle), closeEntries(removed)]);
+	});
 }
 
 async function readLibrary(): Promise<void> {

@@ -24,13 +24,18 @@ describe('lttbSample', () => {
 		expect(Array.from(sampled.x)).toEqual([2, 3, 4, 5, 6, 7]);
 	});
 
-	it('preserves an isolated spike', () => {
+	it('preserves an isolated spike and breaks the line at missing samples', () => {
 		const x = ramp(1000);
 		const y = new Float64Array(1000);
 		y[500] = 100;
+		y[205] = NaN;
+		y[710] = Infinity;
 		const sampled = lttbSample(x, y, 0, 1000, 50);
 
 		expect(Array.from(sampled.y)).toContain(100);
+		expect(sampled.x.filter((_, i) => !Number.isFinite(sampled.y[i]))).toEqual(
+			new Float64Array([205, 710])
+		);
 	});
 
 	it('samples only the requested range', () => {

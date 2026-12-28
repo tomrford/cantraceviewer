@@ -448,6 +448,7 @@ describe('cantraceviewer/direct', () => {
 				}
 			]);
 
+			expect(() => client.getMf4SignalValues(trace.handle, NaN)).toThrow();
 			const speed = client.getMf4SignalValues(trace.handle, 0);
 			expect(Array.from(speed.timesMs)).toEqual([0, -0, 300]);
 			expect(Array.from(speed.values)).toEqual([25, 37.5, 12.5]);
@@ -505,6 +506,11 @@ describe('cantraceviewer/direct', () => {
 			const invalidBlf = new Uint8Array(144);
 			invalidBlf.set(new TextEncoder().encode('NOPE'));
 			expect(() => client.openTrace('blf', invalidBlf)).toThrow('invalid BLF file signature');
+			for (const invalid of [{ canId: 288.9 }, { canId: 4294967584 }, { sizeBytes: 65544 }]) {
+				expect(() =>
+					client.getSignalValues(dbc, trace, { ...identity, ...invalid }, 'vehicle_speed')
+				).toThrow();
+			}
 			expect(() => client.getSignalValues(dbc, trace, identity, 'missing')).toThrow(
 				'Signal not found in DBC'
 			);
