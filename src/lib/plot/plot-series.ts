@@ -31,15 +31,24 @@ function sampleMarkerSeries(view: WindowedSignalView, yAxis: YAxisId): ScatterSe
 
 export type PlotSeriesConfig = LineSeriesConfig | ScatterSeriesConfig;
 
+function shiftY(values: Float64Array, origin: number): Float64Array {
+	const shifted = new Float64Array(values.length);
+	for (let i = 0; i < values.length; i++) shifted[i] = values[i] - origin;
+	return shifted;
+}
+
 export function plotSeriesForViews(
 	views: readonly WindowedSignalView[],
-	yAxisFor: (view: WindowedSignalView) => YAxisId
+	yAxisFor: (view: WindowedSignalView) => YAxisId,
+	origins?: ReadonlyMap<YAxisId, number>
 ): PlotSeriesConfig[] {
 	return views.flatMap((view) => {
 		if (view.x.length === 0) return [];
 		const yAxis = yAxisFor(view);
-		const line = lineSeries(view, yAxis);
-		return view.sampled ? [line] : [line, sampleMarkerSeries(view, yAxis)];
+		const origin = origins?.get(yAxis) ?? 0;
+		const shifted = origin === 0 ? view : { ...view, y: shiftY(view.y, origin) };
+		const line = lineSeries(shifted, yAxis);
+		return view.sampled ? [line] : [line, sampleMarkerSeries(shifted, yAxis)];
 	});
 }
 
