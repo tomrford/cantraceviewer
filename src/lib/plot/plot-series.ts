@@ -33,13 +33,16 @@ export type PlotSeriesConfig = LineSeriesConfig | ScatterSeriesConfig;
 
 export function plotSeriesForViews(
 	views: readonly WindowedSignalView[],
-	yAxisFor: (view: WindowedSignalView) => YAxisId
+	yAxisFor: (view: WindowedSignalView) => YAxisId,
+	origins?: ReadonlyMap<YAxisId, number>
 ): PlotSeriesConfig[] {
 	return views.flatMap((view) => {
 		if (view.x.length === 0) return [];
 		const yAxis = yAxisFor(view);
-		const line = lineSeries(view, yAxis);
-		return view.sampled ? [line] : [line, sampleMarkerSeries(view, yAxis)];
+		const origin = origins?.get(yAxis) ?? 0;
+		const shifted = origin === 0 ? view : { ...view, y: view.y.map((y) => y - origin) };
+		const line = lineSeries(shifted, yAxis);
+		return view.sampled ? [line] : [line, sampleMarkerSeries(shifted, yAxis)];
 	});
 }
 

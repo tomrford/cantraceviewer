@@ -5,6 +5,7 @@ import { checkWebGpuSupport, type PlotBackend, type PlotFrame } from '@/lib/plot
 import { SIGNAL_COLORS } from '@/lib/plot/plot-colors';
 import { emptyAxisSeries, type PlotSeriesConfig, plotSeriesForViews } from '@/lib/plot/plot-series';
 import type { PlotTheme } from '@/lib/plot/plot-theme';
+import type { PlotAxisRange } from '@/lib/plot/plot-viewport';
 import { formatAxisTime, type WindowedSignalView } from '@/lib/plot/signal-plot-data';
 import { PRIMARY_Y_AXIS_ID, type YAxisId } from '@/lib/plot/y-axis';
 import { appStore } from '@/store/store';
@@ -22,10 +23,15 @@ export function preloadWebGpuBackend(): void {
 	});
 }
 
-/**
- * Starts ChartGPU on `surface` behind the shared `PlotBackend` contract. Reuses per-series
- * objects whenever views and axis assignments are unchanged so ChartGPU keeps its GPU buffers.
- */
+// ChartGPU packs Y into float32. Keep the visible values near zero using a multiple
+// of the 1–2–5 tick step, coarse enough to reuse buffers across small pans.
+function yOrigin({ min, max }: PlotAxisRange): number {
+	const span = max - min;
+	const stride = 10 ** (Math.floor(Math.log10(span)) + 2);
+	const origin = Math.round((min + span / 2) / stride) * stride;
+	return Number.isFinite(origin) ? origin : 0;
+}
+
 export async function createWebGpuBackend(
 	surface: HTMLElement,
 	initialFrame: PlotFrame,
@@ -37,6 +43,7 @@ export async function createWebGpuBackend(
 	let seriesCache: {
 		views: readonly WindowedSignalView[];
 		axisIdByKey: ReadonlyMap<string, YAxisId>;
+		origins: Map<YAxisId, number>;
 		series: PlotSeriesConfig[];
 	} | null = null;
 
@@ -44,18 +51,26 @@ export async function createWebGpuBackend(
 		if (themeCache?.source !== frame.theme) {
 			themeCache = { source: frame.theme, config: chartTheme(frame.theme) };
 		}
-		if (seriesCache?.views !== frame.views || seriesCache.axisIdByKey !== frame.axisIdByKey) {
+		const origins = new Map<YAxisId, number>();
+		for (const [id, range] of frame.axisRanges) origins.set(id, yOrigin(range));
+		if (
+			seriesCache?.views !== frame.views ||
+			seriesCache.axisIdByKey !== frame.axisIdByKey ||
+			frame.axes.some(({ id }) => origins.get(id) !== seriesCache?.origins.get(id))
+		) {
 			const series = plotSeriesForViews(
 				frame.views,
-				(view) => frame.axisIdByKey.get(view.signal.key) ?? PRIMARY_Y_AXIS_ID
+				(view) => frame.axisIdByKey.get(view.signal.key) ?? PRIMARY_Y_AXIS_ID,
+				origins
 			);
 			seriesCache = {
 				views: frame.views,
 				axisIdByKey: frame.axisIdByKey,
+				origins,
 				series: series.length > 0 ? series : [emptyAxisSeries(PRIMARY_Y_AXIS_ID)]
 			};
 		}
-		return chartOptions(themeCache.config, frame, seriesCache.series);
+		return chartOptions(themeCache.config, frame, seriesCache.series, origins);
 	}
 
 	const chart: ChartGPUInstance = await mod.ChartGPU.create(surface, toOptions(initialFrame));
@@ -97,7 +112,8 @@ function chartTheme(theme: PlotTheme): ThemeConfig {
 function chartOptions(
 	theme: ThemeConfig,
 	frame: PlotFrame,
-	series: PlotSeriesConfig[]
+	series: PlotSeriesConfig[],
+	origins: ReadonlyMap<YAxisId, number>
 ): ChartGPUOptions {
 	const time = frame.timeFormat;
 	return {
@@ -112,15 +128,19 @@ function chartOptions(
 			tickFormatter: (value) => formatAxisTime(value, time)
 		},
 		axes: {
-			y: frame.axes.map((axis) => ({
-				id: axis.id,
-				type: 'value' as const,
-				position: 'left' as const,
-				min: frame.axisRanges.get(axis.id)?.min,
-				max: frame.axisRanges.get(axis.id)?.max,
-				tickCount: Y_TICK_COUNT,
-				tickFormatter: () => null
-			}))
+			y: frame.axes.map(({ id }) => {
+				const range = frame.axisRanges.get(id);
+				const origin = origins.get(id) ?? 0;
+				return {
+					id,
+					type: 'value' as const,
+					position: 'left' as const,
+					min: range && range.min - origin,
+					max: range && range.max - origin,
+					tickCount: Y_TICK_COUNT,
+					tickFormatter: () => null
+				};
+			})
 		},
 		legend: { show: false },
 		tooltip: { show: false },

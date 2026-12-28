@@ -11,6 +11,7 @@ import { mountChart, type RendererState } from '@/lib/plot/plot-chart';
 import type { WindowedSignalView } from '@/lib/plot/signal-plot-data';
 import { PRIMARY_Y_AXIS_ID } from '@/lib/plot/y-axis';
 import { openDemoTrace } from '@/store/app-shell';
+import { setViewport } from '@/store/plot-view';
 import { appStore, update } from '@/store/store';
 
 const chartGpuMock = vi.hoisted(() => ({
@@ -196,11 +197,12 @@ describe('plot renderer fallback lifecycle', () => {
 		expect(surface.dataset.renderer).toBeUndefined();
 	});
 
-	it('plots the demo speed and RPM on separate WebGPU axes', async () => {
+	it('plots the demo on separate WebGPU axes and keeps samples aligned at deep Y zoom', async () => {
 		vi.stubGlobal('fetch', async () => new Response(await readFile('public/example.mf4')));
 		await openDemoTrace();
 		installBrowserStubs({ requestAdapter: async () => ({}) });
-		chartGpuMock.create.mockResolvedValue({ dispose() {} });
+		const setOption = vi.fn();
+		chartGpuMock.create.mockResolvedValue({ setOption, dispose() {} });
 		const surface = createSurface() as unknown as HTMLElement;
 		const unmount = mountChart(surface, surface, () => {});
 		try {
@@ -220,6 +222,18 @@ describe('plot renderer fallback lifecycle', () => {
 					expect(line.data.x[100]).toBe(10000);
 					expect(line.data.y[100]).toBe(value);
 				}
+			}
+
+			// At 10.1 s the demo speed is 50.3 km/h, a quarter of the way up this range.
+			setViewport({ xMin: 0, xMax: 90_000, yMin: 50.299999, yMax: 50.300003 });
+			flushAnimationFrame();
+			const zoomed = setOption.mock.lastCall![0];
+			const { min, max } = zoomed.axes.y[0];
+			const speed = zoomed.series.filter((s: { yAxis: string }) => s.yAxis === axes.y[0].id);
+			expect(speed).toHaveLength(2);
+			for (const { data } of speed) {
+				const y = Math.fround(data.y[data.x.indexOf(10_100)]);
+				expect((y - min) / (max - min)).toBeCloseTo(0.25, 4);
 			}
 		} finally {
 			unmount();
