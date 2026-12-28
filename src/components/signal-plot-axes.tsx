@@ -8,6 +8,9 @@ import { formatAxisValue } from '@/lib/plot/signal-plot-data';
 import { PRIMARY_Y_AXIS_ID } from '@/lib/plot/y-axis';
 import { useAppStore } from '@/store/store';
 
+// Seven 12px monospace glyphs fit between the gutter edge and the tick inset.
+const TICK_CHARS = 7;
+
 /** Y-axis gutters with tick labels; secondary axes put their ticks at the primary tick ratios. */
 export function SignalPlotAxes() {
 	const axes = useAppStore((s) => s.plotModel.gutterAxes);
@@ -44,8 +47,12 @@ export function SignalPlotAxes() {
 								text !== null && (
 									<span
 										key={tick.ratio}
-										className="absolute right-2.5 -translate-y-1/2 font-mono text-xs leading-none text-muted-foreground tabular-nums"
-										style={{ top: `${tick.ratio * 100}%` }}
+										className="absolute right-2.5 origin-right -translate-y-1/2 font-mono text-xs leading-none whitespace-nowrap text-muted-foreground tabular-nums"
+										style={{
+											top: `${tick.ratio * 100}%`,
+											transform:
+												text.length > TICK_CHARS ? `scaleX(${TICK_CHARS / text.length})` : undefined
+										}}
 									>
 										{text}
 									</span>
