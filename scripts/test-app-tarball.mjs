@@ -1,9 +1,11 @@
 import { strict as assert } from 'node:assert';
 import { execFileSync } from 'node:child_process';
-import { cp, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { cp, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { runInNewContext } from 'node:vm';
 
 const repo = resolve(import.meta.dirname, '..');
 const packageManifest = JSON.parse(
@@ -140,6 +142,7 @@ try {
 		'wasm/tests/fixtures',
 		'public',
 		'scripts/prerender.mjs',
+		'scripts/service-worker.js',
 		'index.html',
 		'tsconfig.json',
 		'vite.config.ts'
@@ -172,6 +175,7 @@ try {
 	execFileSync('bun', ['run', 'build:app'], { cwd: appRoot, stdio: 'inherit' });
 	assert.equal(await readFile(join(appRoot, 'dist/index.html'), 'utf8').then(Boolean), true);
 	const output = await readdir(join(appRoot, 'dist'), { recursive: true });
+	await checkOfflineInstall(join(appRoot, 'dist'), output);
 	assert(
 		output.some((name) => /(^|\/)worker-[^/]*\.js$/.test(name)),
 		'app omitted Worker'
@@ -190,4 +194,54 @@ try {
 		await rm(packageRoot, { recursive: true, force: true });
 		await rm(appRoot, { recursive: true, force: true });
 	}
+}
+
+// Exercise the generated worker against the actual tarball build, independent of Vite chunk names.
+async function checkOfflineInstall(dist, output) {
+	const origin = 'https://example.org';
+	const listeners = new Map();
+	const requests = new Map();
+	const cache = {
+		addAll(entries) {
+			for (const request of entries) {
+				const url = new URL(request.url);
+				assert.equal(url.origin, origin);
+				requests.set(url.pathname + url.search, request.integrity);
+			}
+		}
+	};
+	runInNewContext(await readFile(join(dist, 'sw.js'), 'utf8'), {
+		self: { addEventListener: (name, listener) => listeners.set(name, listener) },
+		caches: { open: async () => cache },
+		Request: class extends Request {
+			constructor(path, options) {
+				super(new URL(path, origin), options);
+			}
+		}
+	});
+	let install;
+	listeners.get('install')({
+		waitUntil(promise) {
+			install = promise;
+		}
+	});
+	assert(install, 'installation must wait for the precache');
+	await install;
+
+	const files = ['index.html', 'example.mf4', 'favicon.svg'];
+	for (const path of output) {
+		if (path.startsWith('assets' + sep) && (await stat(join(dist, path))).isFile()) {
+			files.push(path.split(sep).join('/'));
+		}
+	}
+	for (const path of files) {
+		const route = path === 'index.html' ? '/' : '/' + path;
+		const bytes = await readFile(join(dist, path));
+		assert.equal(
+			requests.get(route),
+			'sha256-' + createHash('sha256').update(bytes).digest('base64'),
+			route
+		);
+	}
+	assert.equal(requests.size, files.length);
 }

@@ -1,6 +1,7 @@
 import './app.css';
 import { StrictMode } from 'react';
 import { createRoot, hydrateRoot } from 'react-dom/client';
+import { toast } from 'sonner';
 
 import { App } from '@/app';
 import { refuseStrayFileDrops } from '@/lib/file-drop';
@@ -27,3 +28,22 @@ const app = (
 
 if (container.firstElementChild) hydrateRoot(container, app);
 else createRoot(container).render(app);
+
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+	enableOfflineUse().catch((error) => console.warn('Offline setup failed.', error));
+}
+
+async function enableOfflineUse() {
+	const workers = navigator.serviceWorker;
+	if (!workers.controller) {
+		// Registration alone can succeed even if downloading a required file fails.
+		workers.addEventListener(
+			'controllerchange',
+			() => {
+				if (workers.controller) toast.success('Ready for offline use.');
+			},
+			{ once: true }
+		);
+	}
+	await workers.register('/sw.js', { updateViaCache: 'none' });
+}

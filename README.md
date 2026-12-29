@@ -14,6 +14,12 @@ Trace files and decoded series stay in memory for the current browser session. S
 
 See the [core package README](packages/core/README.md) for its API, supported formats, parsing limits and lifecycle contracts.
 
+## Offline use
+
+Open the app online and wait for “Ready for offline use.” You can then reopen the same URL in the same browser profile without a connection, including to load the demo or save a plot image. If the browser clears site data or evicts the cached files, visit online again.
+
+Updates download in the background. Close all viewer tabs when you finish working, then reopen the app to use a downloaded update. This keeps an open trace on one version of the app.
+
 ## Browser tools
 
 WebMCP requires HTTPS or localhost and a browser with `document.modelContext` enabled. In Chromium, check `chrome://flags/#enable-webmcp-testing`. Load files through the visible controls. Tools can search and select signals, arrange axes, set the time window and crosshairs, and inspect held samples at specific times. Inspection returns the latest sample at or before each time. Decoded arrays stay in the tab.
