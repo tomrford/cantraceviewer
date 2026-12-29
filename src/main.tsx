@@ -7,6 +7,7 @@ import { refuseStrayFileDrops } from '@/lib/file-drop';
 import { detectPlotRenderer } from '@/lib/plot/plot-chart';
 import { mountWebMcp } from '@/lib/webmcp';
 import { loadDbcLibrary } from '@/store/dbc-files';
+import { connectOfflineAccess } from '@/store/offline';
 import { connectPreferences } from '@/store/preferences';
 
 // One-time browser startup. The prerender loads src/server.tsx instead, so none of this runs there.
@@ -27,3 +28,5 @@ const app = (
 
 if (container.firstElementChild) hydrateRoot(container, app);
 else createRoot(container).render(app);
+
+if (import.meta.env.PROD) void connectOfflineAccess();

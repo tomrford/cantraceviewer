@@ -13,7 +13,7 @@
 	},
 	"scripts": {
 		"audit": "node scripts/audit.mjs",
-		"validate": "bun run lint && bun run wasm:check && bun run wasm:test && bun run wasm:check:bundle && bun run check:types && bun run test && bun run build",
+		"validate": "bun run lint && bun run wasm:check && bun run wasm:test && bun run wasm:check:bundle && bun run check:types && bun run test && bun run build && node scripts/test-offline.mjs",
 		"dev": "vite",
 		"build": "vite build && node scripts/prerender.mjs",
 		"wasm:build": "bun run wasm:build:release",

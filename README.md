@@ -14,6 +14,12 @@ Trace files and decoded series stay in memory for the current browser session. S
 
 See the [parser reference](src/core/README.md) for parsing limits, raw source selection and DBC diagnostics.
 
+## Offline use
+
+On your first online visit, the viewer downloads the app and demo in the background. Once Settings shows “Available offline”, you can refresh or reopen [cantraceviewer.com](https://cantraceviewer.com) without a connection in the same browser profile. A saved HTML file won’t work. If the browser clears site data or evicts the cached files, visit online again.
+
+Updates download in the background. Close all viewer tabs when you finish working, then reopen the app to use a downloaded update. This keeps an open trace on one version of the app.
+
 ## Browser tools
 
 WebMCP requires HTTPS or localhost and a browser with `document.modelContext` enabled. In Chromium, check `chrome://flags/#enable-webmcp-testing`. Load files through the visible controls. Tools can search and select signals, arrange axes, set the time window and crosshairs, and inspect held samples at specific times. Inspection returns the latest sample at or before each time. Decoded arrays stay in the tab.

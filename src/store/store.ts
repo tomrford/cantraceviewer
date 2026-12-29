@@ -34,6 +34,7 @@ export type PersistedPreferences = {
 type SourceState = PersistedPreferences & {
 	systemDark: boolean;
 	plotRenderer: PlotRendererInfo | null;
+	offlineStatus: 'preparing' | 'ready' | 'unavailable';
 	openingTrace: boolean;
 	signalSelectorOpen: boolean;
 	settingsOpen: boolean;
@@ -151,6 +152,7 @@ function initialState(): AppState {
 		...DEFAULT_PREFERENCES,
 		systemDark: false,
 		plotRenderer: null,
+		offlineStatus: 'unavailable',
 		openingTrace: false,
 		signalSelectorOpen: false,
 		settingsOpen: false,
