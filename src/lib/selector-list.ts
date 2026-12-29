@@ -16,23 +16,17 @@ export type SelectorDbcFile = {
 	transient: boolean;
 };
 
-type SelectorFilter = {
-	hideUnavailable?: boolean;
-	query: string;
-	activeOnly: boolean;
-	isSignalSelected: (key: string) => boolean;
-	/** Takes DBC ids and message keys. They cannot collide: message keys are JSON arrays. */
-	isExpanded: (key: string) => boolean;
-};
-
-type SelectorSearchEntry = {
-	messageKey: string;
+export type SignalResult = {
+	value: string;
+	label: string;
+	disabled: boolean;
+	source: string;
 	signal: Signal;
 };
 
 export type SelectorSearchIndex = {
 	dbc: SelectorDbcFile;
-	signals: SearchIndex<SelectorSearchEntry>;
+	signals: SearchIndex<SignalResult>;
 };
 
 export type SelectorListRow =
@@ -42,73 +36,66 @@ export type SelectorListRow =
 
 export function buildSelectorSearchIndexes(files: SelectorDbcFile[]): SelectorSearchIndex[] {
 	return files.map((dbc) => {
-		const signals = dbc.messages.flatMap<SelectorSearchEntry>((message) =>
-			message.signals.map((signal) => ({ messageKey: message.key, signal }))
+		const signals = dbc.messages.flatMap<SignalResult>((message) =>
+			message.signals.map((signal) => ({
+				value: signal.key,
+				label: signal.label,
+				disabled: !!signal.unavailableReason,
+				source: dbc.name,
+				signal
+			}))
 		);
 
 		return {
 			dbc,
 			signals: createSearchIndex(
 				signals,
-				({ signal }) => signal.label,
+				({ label }) => label,
 				({ signal }) => signal.arbitrationId
 			)
 		};
 	});
 }
 
+export function searchSignals(
+	indexes: readonly SelectorSearchIndex[],
+	query: string,
+	hideUnavailable: boolean,
+	selected: ReadonlySet<string> | null
+): SignalResult[] {
+	const hits: SignalResult[] = [];
+	for (const { signals } of indexes) {
+		for (const item of searchIndex(signals, query)) {
+			if (hideUnavailable && item.disabled) continue;
+			if (selected && !selected.has(item.value)) continue;
+			hits.push(item);
+		}
+	}
+	return hits;
+}
+
 export function selectorRows(
 	indexes: readonly SelectorSearchIndex[],
-	filter: SelectorFilter
+	expansion: ReadonlySet<string>,
+	hideUnavailable: boolean
 ): SelectorListRow[] {
-	const query = filter.query.trim();
-	// A punctuation-only query has no search terms, but it still counts as filtering.
-	const filtering = query.length > 0 || filter.activeOnly || filter.hideUnavailable;
-	// This runs per deferred keystroke. Match every catalogue before allocating any rows, because
-	// rows still alive during matching get copied by each scavenge on a large catalogue.
-	const catalogues = indexes.map(({ dbc, signals }) => ({
-		dbc,
-		matches: filtering ? visibleSignalsByMessage(signals, query, filter) : null
-	}));
 	const rows: SelectorListRow[] = [];
-
-	for (const { dbc, matches } of catalogues) {
-		// Only filtering hides a DBC with nothing to show; unfiltered, an empty DBC keeps its row.
-		if (matches?.size === 0) continue;
-
-		const dbcExpanded = filter.isExpanded(dbc.id);
+	const available = (signal: Signal) => !signal.unavailableReason;
+	for (const { dbc } of indexes) {
+		if (hideUnavailable && !dbc.messages.some((m) => m.signals.some(available))) continue;
+		const dbcExpanded = expansion.has(dbc.id);
 		rows.push({ kind: 'dbc', key: `dbc:${dbc.id}`, dbc, expanded: dbcExpanded });
 		if (!dbcExpanded) continue;
-
 		for (const message of dbc.messages) {
-			const visible = matches ? matches.get(message.key) : message.signals;
-			if (!visible?.length) continue;
-
-			const expanded = filter.isExpanded(message.key);
+			if (hideUnavailable ? !message.signals.some(available) : !message.signals.length) continue;
+			const expanded = expansion.has(message.key);
 			rows.push({ kind: 'message', key: `message:${message.key}`, message, expanded });
 			if (!expanded) continue;
-
-			for (const signal of visible) {
+			for (const signal of message.signals) {
+				if (hideUnavailable && !available(signal)) continue;
 				rows.push({ kind: 'signal', key: `signal:${signal.key}`, signal });
 			}
 		}
 	}
 	return rows;
-}
-
-function visibleSignalsByMessage(
-	signals: SearchIndex<SelectorSearchEntry>,
-	query: string,
-	filter: SelectorFilter
-): Map<string, Signal[]> {
-	const byMessage = new Map<string, Signal[]>();
-	for (const { messageKey, signal } of searchIndex(signals, query)) {
-		if (filter.activeOnly && !filter.isSignalSelected(signal.key)) continue;
-		if (filter.hideUnavailable && signal.unavailableReason) continue;
-
-		const group = byMessage.get(messageKey);
-		if (group) group.push(signal);
-		else byMessage.set(messageKey, [signal]);
-	}
-	return byMessage;
 }

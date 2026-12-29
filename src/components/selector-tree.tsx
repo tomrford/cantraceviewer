@@ -1,5 +1,6 @@
 import { createVirtualizer } from '@ui-sdk/core';
 import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox';
+import { CommandItem } from '@ui-sdk/react/command';
 import { Label } from '@ui-sdk/react/label';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip';
 import {
@@ -11,12 +12,17 @@ import {
 	LoaderCircle,
 	Trash2
 } from 'lucide-react';
-import { useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import { type RefObject, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 
 import { DbcInformation } from '@/components/dbc-information';
 import { SourceBadge } from '@/components/source-badge';
 import { Button } from '@/components/ui/button';
-import type { SelectorDbcFile, SelectorDbcMessage, SelectorListRow } from '@/lib/selector-list';
+import type {
+	SelectorDbcFile,
+	SelectorDbcMessage,
+	SelectorListRow,
+	SignalResult
+} from '@/lib/selector-list';
 import type { Signal } from '@/lib/signal';
 import { cn } from '@/lib/utils';
 import { useAppStore } from '@/store/store';
@@ -33,53 +39,128 @@ type RowHandlers = {
 	onToggleSignal: (key: string) => void;
 };
 
-type ListProps = RowHandlers & {
-	getInitialScrollTop: () => number;
-	onScrollTopChange: (top: number) => void;
-};
-
-/** Re-renders on scroll; only the rows in the virtual window are rendered. */
-export function SelectorTree({
-	rows,
-	highlight,
-	getInitialScrollTop,
-	onScrollTopChange,
-	...handlers
-}: ListProps & {
-	rows: SelectorListRow[];
-	highlight: number;
-}) {
-	const scroller = useRef<HTMLDivElement>(null);
+/** Keep only the visible rows mounted, including when a query matches a whole catalogue. */
+function useRows(
+	rows: SelectorListRow[] | SignalResult[],
+	scroller: RefObject<HTMLDivElement | null>,
+	highlight = -1
+) {
 	const virtualizer = useMemo(
 		() =>
 			createVirtualizer({
 				count: () => rows.length,
-				estimate: (i) => (rows[i].kind === 'dbc' ? 32 : 28) + ROW_GAP_PX,
-				key: (i) => rows[i].key,
+				estimate: (i) => {
+					const row = rows[i];
+					if (!('kind' in row)) return 44 + ROW_GAP_PX;
+					return (row.kind === 'dbc' ? 32 : 28) + ROW_GAP_PX;
+				},
+				key: (i) => {
+					const row = rows[i];
+					return 'kind' in row ? row.key : row.value;
+				},
 				overscan: ROW_OVERSCAN
 			}),
 		[rows]
 	);
 	const items = useSyncExternalStore(virtualizer.subscribe, virtualizer.items);
+	useLayoutEffect(() => virtualizer.connect(scroller.current!), [virtualizer, scroller]);
 	useLayoutEffect(() => {
-		const element = scroller.current!;
-		element.scrollTop = getInitialScrollTop();
-	}, [getInitialScrollTop]);
-	useLayoutEffect(() => virtualizer.connect(scroller.current!), [virtualizer]);
-	useLayoutEffect(() => {
-		if (highlight < 0) return;
-		// Keep a row of context on either side, so the adjacent result is visible.
-		virtualizer.scrollToIndex(Math.max(0, highlight - 1));
-		virtualizer.scrollToIndex(Math.min(rows.length - 1, highlight + 1));
+		if (highlight >= 0 && highlight < rows.length) virtualizer.scrollToIndex(highlight);
 	}, [virtualizer, rows.length, highlight]);
-	const totalSize = Math.max(0, virtualizer.size() - ROW_GAP_PX);
+	return { items, totalSize: Math.max(0, virtualizer.size() - ROW_GAP_PX) };
+}
+
+export function SignalResults({ rows, highlight }: { rows: SignalResult[]; highlight: number }) {
+	const scroller = useRef<HTMLDivElement>(null);
+	const { items, totalSize } = useRows(rows, scroller, highlight);
+	return (
+		<div className="h-full [scrollbar-gutter:stable] overflow-y-auto" ref={scroller}>
+			{!rows.length && (
+				<p className="p-3 text-center text-muted-foreground">No matching signals.</p>
+			)}
+			<div className="relative" style={{ height: totalSize }}>
+				{items.map(({ index, key, start }) => (
+					<SignalOption key={key} row={rows[index]} index={index} top={start} />
+				))}
+			</div>
+		</div>
+	);
+}
+
+function SignalOption({ row, index, top }: { row: SignalResult; index: number; top: number }) {
+	const { signal, source, disabled, value, label } = row;
+	const selected = useAppStore((s) => s.selected.get(value));
+	const reason = signal.unavailableReason ?? selected?.error;
+	const context = [signal.messageName, signal.arbitrationId && '0x' + signal.arbitrationId, source]
+		.filter(Boolean)
+		.join(' · ');
+	return (
+		<CommandItem
+			value={value}
+			label={label}
+			disabled={disabled}
+			index={index}
+			className="group absolute top-0 left-0 h-11 w-full data-[disabled]:pointer-events-auto"
+			style={{ transform: `translateY(${top}px)` }}
+			aria-label={`${label}, ${source}, ${reason ?? (selected ? 'plotted' : 'not plotted')}`}
+			title={reason ?? label + ' · ' + source}
+		>
+			<span
+				className={cn(
+					'grid size-4 shrink-0 place-items-center rounded border border-input',
+					selected && 'border-sidebar-primary bg-sidebar-primary text-sidebar-primary-foreground'
+				)}
+			>
+				{selected && <Check aria-hidden />}
+			</span>
+			<span className="min-w-0 flex-1">
+				<span className="block truncate font-mono">{signal.signalName}</span>
+				<span className="block truncate text-[11px] text-muted-foreground">{context}</span>
+			</span>
+			{signal.sourceBadges?.map((badge) => (
+				<SourceBadge key={badge}>{badge}</SourceBadge>
+			))}
+			{reason ? (
+				<CircleAlert
+					className={selected ? 'text-destructive' : 'text-muted-foreground'}
+					aria-label={reason}
+				/>
+			) : selected?.isDecoding ? (
+				<LoaderCircle className="animate-spin" aria-label="Decoding signal" />
+			) : (
+				<CornerDownLeft
+					aria-hidden
+					className="invisible text-muted-foreground group-data-[highlighted]:visible"
+				/>
+			)}
+		</CommandItem>
+	);
+}
+
+export function SelectorTree({
+	rows,
+	scrollTop,
+	onScrollTopChange,
+	...handlers
+}: RowHandlers & {
+	rows: SelectorListRow[];
+	scrollTop: RefObject<number>;
+	onScrollTopChange: (top: number) => void;
+}) {
+	const scroller = useRef<HTMLDivElement>(null);
+	useLayoutEffect(() => {
+		scroller.current!.scrollTop = scrollTop.current;
+	}, [scrollTop]);
+	const { items, totalSize } = useRows(rows, scroller);
 
 	return (
 		<div className="relative min-h-0">
 			<div
 				ref={scroller}
 				className="h-full [scrollbar-gutter:stable] overflow-y-auto pb-4"
-				onScroll={(event) => onScrollTopChange(event.currentTarget.scrollTop)}
+				onScroll={(event) => {
+					onScrollTopChange(event.currentTarget.scrollTop);
+				}}
 			>
 				<div className="relative w-full" style={{ height: totalSize }}>
 					<ul className="absolute top-0 right-0 left-0 w-full min-w-0">
@@ -103,11 +184,7 @@ export function SelectorTree({
 									) : row.kind === 'message' ? (
 										<MessageRow message={row.message} expanded={row.expanded} {...handlers} />
 									) : (
-										<SignalRow
-											highlighted={item.index === highlight}
-											signal={row.signal}
-											{...handlers}
-										/>
+										<SignalRow signal={row.signal} {...handlers} />
 									)}
 								</li>
 							);
@@ -191,12 +268,10 @@ function MessageRow({
 }
 
 function SignalRow({
-	highlighted,
 	signal,
 	onToggleSignal
 }: RowHandlers & {
 	signal: Signal;
-	highlighted: boolean;
 }) {
 	const selected = useAppStore((s) => s.selected.get(signal.key));
 	const isSelected = selected !== undefined;
@@ -210,7 +285,6 @@ function SignalRow({
 		htmlFor: toggleId,
 		className: cn(
 			'flex h-7 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-xs font-normal text-popover-foreground hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden',
-			highlighted && 'bg-accent ring-1 ring-ring/60 ring-inset',
 			reason ? 'cursor-default opacity-50' : 'cursor-pointer'
 		)
 	};
@@ -246,9 +320,6 @@ function SignalRow({
 					)
 				)}
 			</span>
-			{highlighted && (
-				<CornerDownLeft aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-			)}
 		</>
 	);
 

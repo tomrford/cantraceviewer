@@ -4,11 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 vi.mock('@/core/client', () => import('@/test/worker'));
 
-import {
-	buildSelectorSearchIndexes,
-	type SelectorListRow,
-	selectorRows
-} from '@/lib/selector-list';
+import { searchSignals, type SelectorListRow, selectorRows } from '@/lib/selector-list';
 import { storeHost } from '@/lib/webmcp';
 import { createWebMcpTools } from '@/lib/webmcp-tools';
 import { openTraceFile, resetPersistentData } from '@/store/app-shell';
@@ -98,24 +94,24 @@ it('keeps absent and transported definitions searchable, rejects additions, and 
 	await toggleSignal(hits[0].key);
 	expect(isSignalSelected(hits[0].key)).toBe(true);
 	expect(appStore.getState().signals[0].series?.values.length).toBe(0); // ID present, payload too short.
-	const indexes = buildSelectorSearchIndexes(appStore.getState().selectorFiles);
+	const indexes = appStore.getState().selectorSearchIndexes;
 	const dbcIds = appStore.getState().dbcFiles.map((file) => file.id);
 	const expanded = new Set([...dbcIds, ...indexes[0].dbc.messages.map((message) => message.key)]);
-	const filter = {
-		query: '',
-		activeOnly: false,
-		hideUnavailable: true,
-		isSignalSelected,
-		isExpanded: (key: string) => expanded.has(key)
-	};
-	const rows = (overrides: Partial<typeof filter> = {}) =>
-		selectorRows(appStore.getState().selectorSearchIndexes, { ...filter, ...overrides });
 	const ofKind = <K extends SelectorListRow['kind']>(list: SelectorListRow[], kind: K) =>
 		list.filter((row): row is Extract<SelectorListRow, { kind: K }> => row.kind === kind);
-	expect(ofKind(rows(), 'message').map((row) => row.message.name)).toEqual(['Present']);
-	expect(rows({ query: 'Missing' })).toEqual([]);
-	expect(ofKind(rows({ activeOnly: true }), 'signal')).toHaveLength(1);
-	const collapsed = rows({ isExpanded: (key) => dbcIds.includes(key) });
+	expect(
+		ofKind(selectorRows(indexes, expanded, true), 'message').map((row) => row.message.name)
+	).toEqual(['Present']);
+	expect(searchSignals(indexes, 'Missing', true, null)).toEqual([]);
+	expect(
+		searchSignals(indexes, 'Value', false, null).map((item) => [item.value, !item.disabled])
+	).toEqual(hits.map((hit) => [hit.key, hit.available]));
+	expect(
+		searchSignals(indexes, '', false, new Set(appStore.getState().selected.keys())).map(
+			(item) => item.value
+		)
+	).toEqual([hits[0].key]);
+	const collapsed = selectorRows(indexes, new Set(dbcIds), true);
 	expect(ofKind(collapsed, 'message')[0]).toMatchObject({ expanded: false });
 	expect(ofKind(collapsed, 'signal')).toEqual([]);
 	expect((await search()).results).toHaveLength(4);

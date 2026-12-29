@@ -261,11 +261,21 @@ function LegendSignalRow({
 		if (!movable) return;
 		event.dataTransfer.setData(SIGNAL_DRAG_TYPE, signal.key);
 		event.dataTransfer.effectAllowed = 'move';
-		// Only the grip starts a drag, but what follows the pointer is the whole row.
+		// Anchor the preview under the grip.
 		const row = event.currentTarget.closest('li');
 		if (!row) return;
 		const { left, top } = row.getBoundingClientRect();
-		event.dataTransfer.setDragImage(row, event.clientX - left, event.clientY - top);
+		// Give WebKit an opaque drag image outside the legend's backdrop filter.
+		const preview = document.createElement('div');
+		preview.className =
+			'fixed top-0 left-0 pointer-events-none flex items-center gap-2 rounded-sm bg-popover px-2 py-1 text-xs text-popover-foreground';
+		const swatch = document.createElement('span');
+		swatch.className = 'size-2 rounded-full';
+		swatch.style.backgroundColor = view.color;
+		preview.append(swatch, signal.label);
+		document.body.append(preview);
+		event.dataTransfer.setDragImage(preview, event.clientX - left, event.clientY - top);
+		requestAnimationFrame(() => preview.remove());
 	}
 
 	return (
@@ -302,11 +312,11 @@ function LegendSignalRow({
 					aria-haspopup="menu"
 					title="Drag to another Y axis; right-click or press Enter for move options"
 					className={cn(
-						buttonVariants({ variant: 'ghost', size: 'icon' }),
-						'size-5 cursor-grab text-muted-foreground hover:text-foreground active:cursor-grabbing'
+						buttonVariants({ variant: 'ghost', size: 'icon-xs' }),
+						'cursor-grab appearance-none p-0 text-popover-foreground/80 hover:text-foreground active:cursor-grabbing'
 					)}
 				>
-					<GripVertical className="size-3.5" />
+					<GripVertical size={16} strokeWidth={2.5} />
 				</MenuContextTrigger>
 			)}
 

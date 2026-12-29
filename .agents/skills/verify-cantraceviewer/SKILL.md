@@ -34,7 +34,7 @@ Use supported browser controls grounded in fresh snapshots; inspect state after 
 1. Activate the button named `Load trace` and choose `wasm/tests/fixtures/agentic-demo.asc` through the harness's file chooser or file-input support. Where file choosers are event-based, start listening before activating the button.
 2. Wait for loading to finish and the toolbar to show `agentic-demo`.
 3. Activate `Open signal selector`, then `Add DBC`, and choose `wasm/tests/fixtures/agentic-demo.dbc`.
-4. Fill the input with placeholder `Filter signals...` with `vehicle_speed`; inspect the resulting rows and activate the `Plot PowertrainStatus.vehicle_speed` checkbox using its observed full name, including any channel/direction suffix.
+4. Fill the input with placeholder `Filter signals...` with `vehicle_speed`; inspect the resulting rows and activate the `PowertrainStatus.vehicle_speed` option using its observed full name, including source and plot state.
 5. Wait for decoding to finish, activate `Close signal selector`, and capture the legend and plot outcome.
 
 The feature map specifies alternate entry points and observable outcomes. These accessible names can be used directly with role/name locators in harnesses that support them.

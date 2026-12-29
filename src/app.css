@@ -151,8 +151,7 @@
 		@apply inline-flex h-8 items-center justify-between gap-2 rounded-md border border-input px-2.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/50;
 	}
 	[data-slot='select-content'],
-	[data-slot='menu-content'],
-	[data-slot='menu-sub-content'] {
+	[data-slot='menu-content'] {
 		@apply z-[85] max-h-(--available-height) min-w-32 overflow-y-auto rounded-md border bg-popover p-1 text-xs text-popover-foreground shadow-md outline-none;
 	}
 	[data-slot='select-content'] {
@@ -160,7 +159,7 @@
 	}
 	[data-slot='select-item'],
 	[data-slot='menu-item'],
-	[data-slot='menu-sub-trigger'],
+	[data-slot='menu-trigger'][role='menuitem'],
 	[data-slot='command-item'] {
 		@apply flex min-h-7 cursor-default items-center gap-2 rounded-sm px-2 py-1 outline-none select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-accent;
 		& svg {
