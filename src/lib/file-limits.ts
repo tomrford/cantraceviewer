@@ -1,4 +1,4 @@
-import type { ParsingLimits } from 'cantraceviewer';
+import type { ParsingLimits } from '@/core/limits';
 
 const MIB = 1024 * 1024;
 

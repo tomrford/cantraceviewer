@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { hash } from 'node:crypto';
 import { globSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { stripTypeScriptTypes } from 'node:module';
 import { arch, cpus, platform, release } from 'node:os';
 
 import { chromium } from 'playwright-core';
@@ -14,31 +15,43 @@ if (!Number.isSafeInteger(trials) || trials < 1)
 const modes = ['node-direct', 'chromium-direct', 'chromium-worker'];
 const sha256 = (bytes) => hash('sha256', bytes);
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
-const dist = 'packages/core/dist/';
+const core = 'src/core/';
 
-// Serve only built modules, the shared measurement code and one in-memory trace.
+// Serve only parser modules, the shared measurement code and one in-memory trace.
 const files = new Map([
 	['/', '<!doctype html><title>Core benchmark</title>'],
 	['/measure.mjs', readFileSync('scripts/bench/measure.mjs')]
 ]);
-for (const file of globSync('**/*.{js,wasm}', { cwd: dist })) {
-	files.set('/' + file.replaceAll('\\', '/'), readFileSync(dist + file));
+for (const file of globSync(['*.ts', 'wasm-bindgen/*.{js,wasm}'], {
+	cwd: core,
+	exclude: ['*.test.ts']
+})) {
+	const bytes = readFileSync(core + file);
+	files.set(
+		'/' + file.replaceAll('\\', '/'),
+		file.endsWith('.ts') ? stripTypeScriptTypes(bytes.toString()) : bytes
+	);
 }
 const server = createServer(({ url }, res) => {
 	if (!files.has(url)) return res.writeHead(404).end();
 	const type =
-		url === '/' ? 'text/html' : url.endsWith('js') ? 'text/javascript' : 'application/octet-stream';
+		url === '/'
+			? 'text/html'
+			: url === '/trace'
+				? 'application/octet-stream'
+				: url.endsWith('.wasm')
+					? 'application/wasm'
+					: 'text/javascript';
 	res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store' }).end(files.get(url));
 });
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
 try {
 	await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 	const report = {
-		schema: 1,
+		schema: 2,
 		trials,
 		commit: git('rev-parse', 'HEAD'),
 		dirty: Boolean(git('status', '--porcelain')),
-		core: JSON.parse(readFileSync('packages/core/package.json')).version,
 		wasmSha256: sha256(files.get('/wasm-bindgen/cantraceviewer_bg.wasm')),
 		benchmarkSha256: sha256(
 			Buffer.concat(
@@ -94,8 +107,8 @@ async function browserRun(spec, worker) {
 		const origin = 'http://127.0.0.1:' + server.address().port;
 		await page.goto(origin);
 		const client = await page.evaluateHandle(async (worker) => {
-			if (worker) return (await import('/index.js')).createCanTraceClient();
-			const { createDirectClient, wasmUrl } = await import('/direct.js');
+			if (worker) return (await import('/client.ts')).createCanTraceClient();
+			const { createDirectClient, wasmUrl } = await import('/direct.ts');
 			const wasm = await (await fetch(wasmUrl)).arrayBuffer();
 			return createDirectClient(await WebAssembly.compile(wasm));
 		}, worker);
@@ -108,8 +121,7 @@ async function browserRun(spec, worker) {
 			{ spec, worker }
 		);
 		const realm = worker ? page.workers()[0] : page;
-		if (worker && realm?.url() !== origin + '/worker.js')
-			throw new Error('missing packaged Worker');
+		if (worker && realm?.url() !== origin + '/worker.ts') throw new Error('missing parser Worker');
 		row.wasmLinearHighWaterPages = await realm.evaluate(async () => {
 			const { initSync } = await import('/wasm-bindgen/cantraceviewer.js');
 			return initSync().memory.buffer.byteLength / 65536;

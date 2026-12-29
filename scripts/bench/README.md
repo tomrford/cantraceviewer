@@ -8,14 +8,14 @@ export CHROMIUM=/usr/bin/chromium  # substitute your absolute executable path
 nix develop -c bun run bench:trace > ../baseline.json
 ```
 
-Alternatively, run `nix develop -c bun x playwright-core install chromium --only-shell` once and leave `CHROMIUM` unset. The benchmark builds core JS with the checked-in release Wasm. After Rust edits, run `nix develop -c bun run wasm:build:release` before benchmarking and check the result with `nix develop -c bun run wasm:check:bundle`.
+Alternatively, run `nix develop -c bun x playwright-core install chromium --only-shell` once and leave `CHROMIUM` unset. The benchmark loads the parser source with the checked-in release Wasm. After Rust edits, run `nix develop -c bun run wasm:build:release` before benchmarking and check the result with `nix develop -c bun run wasm:check:bundle`.
 
-The command writes JSON to stdout and progress to stderr. It runs three trials by default. Set `TRIALS=1` for a smoke run. Each trial rotates the order of Node direct, Chromium direct and the packaged Chromium Worker. Each observation gets a fresh Node process or browser context. The browser process is reused. A loopback server supplies the modules and current trace. Generated inputs stay in memory.
+The command writes JSON to stdout and progress to stderr. It runs three trials by default. Set `TRIALS=1` for a smoke run. Each trial rotates the order of Node direct, Chromium direct and the Chromium Worker. Each observation gets a fresh Node process or browser context. The browser process is reused. A loopback server supplies the modules and current trace. Generated inputs stay in memory.
 
 ## Compare two revisions
 
 1. Save a baseline as above. Repeat on the candidate with the same command and redirect to `../candidate.json`. Use the same machine, Node, Chromium and trial count. Alternate the two revisions for consequential decisions. Keep outputs outside the checkout so they don't set `dirty`.
-2. Check the commit, core version, Wasm hash and dirty flag. Match `benchmarkSha256`, trace and DBC hashes, signal order and sources between runs. Verify matching sample counts and output bytes before comparing times. The runner rejects invalid frame counts, incorrect source counts, wrong fixture spot values and incorrect generated samples.
+2. Check the commit, Wasm hash and dirty flag. Match `benchmarkSha256`, trace and DBC hashes, signal order and sources between runs. Verify matching sample counts and output bytes before comparing times. The runner rejects invalid frame counts, incorrect source counts, wrong fixture spot values and incorrect generated samples.
 3. Compare each workload and mode separately. This optional `jq` example prints the median open-through-first and median of the per-trial repeat medians in milliseconds for odd trial counts.
 
 ```sh

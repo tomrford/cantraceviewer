@@ -27,13 +27,6 @@ jobs:
       - name: Validate
         run: nix develop -c bun run validate
 
-      - name: Preserve package tarball and checksum
-        uses: actions/upload-artifact@v7
-        with:
-          name: cantraceviewer-package
-          path: artifacts/*.tgz*
-          if-no-files-found: error
-
   audit:
     name: Audit dependencies
     runs-on: ubuntu-latest

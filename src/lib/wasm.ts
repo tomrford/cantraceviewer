@@ -1,8 +1,7 @@
-import { type CanTraceClient, createCanTraceClient } from 'cantraceviewer';
-
+import { type CanTraceClient, createCanTraceClient } from '@/core/client';
 import { APP_PARSING_LIMITS } from '@/lib/file-limits';
 
-export type * from 'cantraceviewer';
+export type * from '@/core/types';
 
 let clientPromise: Promise<CanTraceClient> | null = null;
 

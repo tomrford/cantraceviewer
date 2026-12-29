@@ -1,9 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import { parentPort } from 'node:worker_threads';
 
-import { createDirectClient } from './direct.ts';
-import type { WorkerRequest, WorkerResponse } from './protocol.ts';
-import { startWorkerRuntime, type WorkerRuntimeEndpoint } from './worker-runtime.ts';
+import { createDirectClient, wasmUrl } from '../core/direct.ts';
+import type { WorkerRequest, WorkerResponse } from '../core/protocol.ts';
+import { startWorkerRuntime, type WorkerRuntimeEndpoint } from '../core/worker-runtime.ts';
 
 const port = parentPort;
 if (!port) {
@@ -20,6 +20,6 @@ const endpoint: WorkerRuntimeEndpoint = {
 };
 
 startWorkerRuntime(endpoint, async (limits) => {
-	const bytes = await readFile(new URL('./wasm-bindgen/cantraceviewer_bg.wasm', import.meta.url));
+	const bytes = await readFile(wasmUrl);
 	return createDirectClient(await WebAssembly.compile(bytes), limits);
 });

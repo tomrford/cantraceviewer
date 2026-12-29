@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('cantraceviewer', () => import('@/test/worker'));
+vi.mock('@/core/client', () => import('@/test/worker'));
 
 import { plotGrid } from '@/lib/plot/plot-axis-layout';
 import type { PlotFrame } from '@/lib/plot/plot-backend';

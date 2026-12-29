@@ -1,6 +1,5 @@
 [install]
 exact = true
-linkWorkspacePackages = false
 minimumReleaseAge = 259200
 
 [fmt]
@@ -10,7 +9,7 @@ trailingComma = "none"
 printWidth = 100
 sortPackageJson = false
 sortImports = true
-ignorePatterns = ["bun.lock", "/public/", "/wasm/", "/packages/core/src/wasm-bindgen/"]
+ignorePatterns = ["bun.lock", "/public/", "/wasm/", "/src/core/wasm-bindgen/"]
 
 [fmt.sortTailwindcss]
 stylesheet = "./src/app.css"

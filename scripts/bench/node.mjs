@@ -1,8 +1,7 @@
 import { readFileSync } from 'node:fs';
 
-import { createDirectClient, wasmUrl } from 'cantraceviewer/direct';
-
-import { initSync } from '../../packages/core/dist/wasm-bindgen/cantraceviewer.js';
+import { createDirectClient, wasmUrl } from '../../src/core/direct.ts';
+import { initSync } from '../../src/core/wasm-bindgen/cantraceviewer.js';
 import { measure } from './measure.mjs';
 
 const client = createDirectClient(await WebAssembly.compile(readFileSync(wasmUrl)));

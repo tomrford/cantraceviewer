@@ -1,104 +1,14 @@
-# cantraceviewer
-
-`cantraceviewer` parses DBC files and CAN traces, then decodes selected signal series. It supports ASC, PCAN TRC 1.x/2.x, BLF, and MF4 traces.
-
-The package has three ESM entries:
-
-- `cantraceviewer` — asynchronous browser client
-- `cantraceviewer/direct` — synchronous in-process WebAssembly client
-- `cantraceviewer/node` — asynchronous Node.js client
-
-## Browser
-
-Create the client in browser code, not during server-side rendering. `openTrace` transfers and detaches the exact input `ArrayBuffer`.
-
-```ts
-import { createCanTraceClient } from 'cantraceviewer';
-
-const client = await createCanTraceClient();
-const { handle: dbc, catalog } = await client.openDbc(new Uint8Array(await dbcFile.arrayBuffer()));
-const trace = await client.openTrace('asc', await traceFile.arrayBuffer());
-
-const message = catalog.messages[0];
-const signal = message.signals[0];
-const series = await client.getSignalValues(dbc, trace.handle, message, signal.name);
-
-await client.closeTrace(trace.handle);
-await client.closeDbc(dbc);
-await client.close();
-```
-
-## Direct
-
-The direct client is fully synchronous. The caller must read, fetch, or asynchronously compile the WASM before creating it. The exported `wasmUrl` identifies the package-local binary.
-
-```ts
-import { readFile } from 'node:fs/promises';
-
-import { createDirectClient, wasmUrl } from 'cantraceviewer/direct';
-
-const wasm = await readFile(wasmUrl);
-const client = createDirectClient(wasm);
-const { handle: dbc, catalog } = client.openDbc(dbcText);
-const trace = client.openTrace('blf', traceBytes);
-const message = catalog.messages[0];
-const series = client.getSignalValues(dbc, trace.handle, message, message.signals[0].name);
-
-client.closeTrace(trace.handle);
-client.closeDbc(dbc);
-client.close();
-```
-
-`createDirectClient` also accepts a precompiled `WebAssembly.Module`.
-
-Direct parsing and decoding block the calling thread. Use this entry only in an execution context where blocking is acceptable.
-
-## Node.js
-
-The Node entry has the same asynchronous API as the browser entry.
-
-```ts
-import { readFile } from 'node:fs/promises';
-
-import { createCanTraceClient } from 'cantraceviewer/node';
-
-const client = await createCanTraceClient();
-const file = await readFile('drive.mf4');
-const trace = await client.openTrace('mf4', Uint8Array.from(file).buffer);
-const signal = trace.mf4Catalog?.groups[0]?.signals[0];
-if (signal) {
-	const series = await client.getMf4SignalValues(trace.handle, signal.id);
-}
-
-await client.closeTrace(trace.handle);
-await client.close();
-```
-
-The copy in this example creates an exact `ArrayBuffer`. If a Node buffer already spans an ordinary `ArrayBuffer` exactly, that underlying buffer can be passed directly.
+# Trace parser
 
 Native MF4 channels use the signal ID from the open trace and require no DBC. For unfinalized CANedge logs, recovery can discard an incomplete final record. Check `trace.warnings` and expect ambiguous layouts to fail.
 
 ## Parsing limits
 
-All factories accept one complete, immutable policy at startup:
+The viewer passes [its file limits](../lib/file-limits.ts) to the worker.
 
-```ts
-import { createCanTraceClient, DEFAULT_PARSING_LIMITS, type ParsingLimits } from 'cantraceviewer';
-
-const limits: ParsingLimits = {
-	...DEFAULT_PARSING_LIMITS,
-	maxDbcBytes: 5 * 1024 * 1024
-};
-const client = await createCanTraceClient(limits);
-```
-
-Use the same argument with `createCanTraceClient(limits)` from `cantraceviewer/node`, or
-`createDirectClient(wasm, limits)` from `cantraceviewer/direct`. Every entry exports
-`ParsingLimits` and `DEFAULT_PARSING_LIMITS`. Omitting the argument uses these defaults:
-
-| Field                | Default | Scope                                                               |
+| Field                |  Viewer | Scope                                                               |
 | -------------------- | ------: | ------------------------------------------------------------------- |
-| `maxDbcBytes`        |   1 MiB | Each standalone input and each decompressed embedded DBC attachment |
+| `maxDbcBytes`        |   5 MiB | Each standalone input and each decompressed embedded DBC attachment |
 | `maxTraceInputBytes` | 500 MiB | Each complete ASC, TRC, BLF or MF4 input                            |
 | `maxTraceDataBytes`  | 500 MiB | Each MF4 data-group stream or complete BLF object stream            |
 
@@ -114,8 +24,7 @@ copying. Trace buffers rejected by preflight stay attached; accepted buffers are
 when parsing later fails.
 
 Check `File.size` against the same policy before `arrayBuffer()` to avoid reading oversized
-browser files. Node callers can check file metadata before reading. The client cannot undo a read
-the caller already performed.
+browser files.
 
 MF4 streams count ordinary and expanded compressed fragments together. Separate data groups
 receive separate allowances, reused when their native signals are decoded later. BLF counts
@@ -168,23 +77,15 @@ Errors are standard `Error` objects. Their names and messages are diagnostics, n
 
 ## Transfer semantics
 
-The browser and Node clients require the exact ordinary `ArrayBuffer` containing a trace. After input preflight, the buffer is transferred to the worker and detached immediately, including when parsing later fails. Typed-array views are rejected rather than copied implicitly. Node buffers marked as untransferable are rejected before posting and remain attached.
+The browser client requires the exact ordinary `ArrayBuffer` containing a trace. After input preflight, the buffer is transferred to the worker and detached immediately, including when parsing later fails. Typed-array views are rejected rather than copied implicitly.
 
 Decoded `timesMs` and `values` are two `Float64Array` views over one exactly sized `ArrayBuffer` transferred from the worker. Transferring that shared buffer elsewhere detaches both views.
 
 The direct client accepts a `Uint8Array` and does not detach it.
 
-## Supported environments
-
-- Node.js 22.12 or newer for `cantraceviewer/node`
-- Browsers with ESM, module Workers, WebAssembly (including reference types and multi-value returns), and transferable `ArrayBuffer` support for `cantraceviewer`
-- ESM-aware bundlers that preserve the standard `new Worker(new URL(..., import.meta.url))` asset pattern
-
-The package does not support CommonJS or browsers without module Workers.
-
 ## DBC input and diagnostics
 
-All three clients accept `openDbc(input: Uint8Array | string)`. Bytes are decoded in Rust: strip one initial UTF-8 BOM, accept valid UTF-8, otherwise decode the entire remaining input as Windows-1252. Undefined Windows-1252 bytes (81, 8D, 8F, 90 and 9D hex) become U+FFFD. Strings are UTF-8 encoded before using the same parser. Byte views, including Node Buffers and subviews, are copied, never transferred or detached.
+The parser accepts `openDbc(input: Uint8Array | string)`. Bytes are decoded in Rust: strip one initial UTF-8 BOM, accept valid UTF-8, otherwise decode the entire remaining input as Windows-1252. Undefined Windows-1252 bytes (81, 8D, 8F, 90 and 9D hex) become U+FFFD. Strings are UTF-8 encoded before using the same parser. Byte views, including Node Buffers and subviews, are copied, never transferred or detached.
 
 MF4 embedded DBCs use the same decoder. Each result includes the attachment name and the original decompressed `bytes`. Pass `bytes` to `openDbc`. Those bytes stay available after closing the trace.
 

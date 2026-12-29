@@ -5,8 +5,6 @@ node_modules
 # Output
 .cloudflare
 /dist
-/packages/core/dist/
-/artifacts/
 
 # OS
 .DS_Store
