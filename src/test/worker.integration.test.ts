@@ -3,7 +3,10 @@ import { resolve } from 'node:path';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { type CanTraceClient, createCanTraceClient, DEFAULT_PARSING_LIMITS } from '../dist/node.js';
+import { DEFAULT_PARSING_LIMITS } from '@/core/limits';
+import type { CanTraceClient } from '@/core/protocol';
+
+import { createNodeClient as createCanTraceClient } from './node-client';
 
 const fixturesDir = resolve('wasm/tests/fixtures');
 const identity = { canId: 288, isExtended: false, sizeBytes: 8 };
@@ -21,7 +24,7 @@ afterAll(async () => {
 	await client.close();
 });
 
-describe('cantraceviewer/node', () => {
+describe('Parser worker', () => {
 	it('passes configured limits through a real worker and recovers after limit failures', async () => {
 		const limits = { ...DEFAULT_PARSING_LIMITS, maxDbcBytes: 1360, maxTraceDataBytes: 71 };
 		const configured = await createCanTraceClient(limits);

@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 
 import { afterAll, afterEach, expect, it, vi } from 'vitest';
 
-vi.mock('cantraceviewer', () => import('@/test/worker'));
+vi.mock('@/core/client', () => import('@/test/worker'));
 
 import {
 	buildSelectorSearchIndexes,

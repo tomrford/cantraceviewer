@@ -12,7 +12,7 @@ Trace files and decoded series stay in memory for the current browser session. S
 
 [Request a feature or report a file-size problem in GitHub issues](https://github.com/tomrford/cantraceviewer/issues).
 
-See the [core package README](packages/core/README.md) for its API, supported formats, parsing limits and lifecycle contracts.
+See the [parser reference](src/core/README.md) for parsing limits, raw source selection and DBC diagnostics.
 
 ## Offline use
 
@@ -35,6 +35,8 @@ nix develop -c bun install --frozen-lockfile
 nix develop -c bun run dev
 ```
 
-Run `nix develop -c bun run validate` before submitting changes. This checks the committed bundle against a fresh release build. Use `package:validate` for package release checks, including an isolated app build against the tarball. Run builds serially within a checkout because they share generated outputs.
+Run `nix develop -c bun run validate` before submitting changes. This checks the committed bundle against a fresh release build. Run builds serially within a checkout because they share generated outputs.
 
 For plot rendering and interactions, follow the [browser verification recipes](.agents/skills/verify-cantraceviewer/SKILL.md).
+
+For repeatable direct and browser Worker timings, see the [trace benchmark](scripts/bench/README.md).

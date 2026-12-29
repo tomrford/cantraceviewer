@@ -37,13 +37,7 @@
 			}
 		]
 	},
-	"ignorePatterns": [
-		"dist/",
-		"packages/core/dist/",
-		"packages/core/src/wasm-bindgen/",
-		"artifacts/",
-		"wasm/"
-	],
+	"ignorePatterns": ["dist/", "src/core/wasm-bindgen/", "wasm/"],
 	"overrides": [
 		{
 			"files": ["src/components/ui/**"],

@@ -7,9 +7,8 @@ export default defineConfig({
 	plugins: [tailwindcss(), react(), babel({ presets: [reactCompilerPreset()] })],
 	resolve: { tsconfigPaths: true },
 	worker: { format: 'es' },
-	optimizeDeps: { exclude: ['cantraceviewer'] },
 	test: {
 		expect: { requireAssertions: true },
-		include: ['src/**/*.{test,spec}.{js,ts}', 'packages/**/*.{test,spec}.{js,ts}']
+		include: ['src/**/*.{test,spec}.{js,ts}']
 	}
 });
