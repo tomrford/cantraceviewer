@@ -4,9 +4,6 @@
 	"version": "0.0.1",
 	"type": "module",
 	"packageManager": "bun@1.4.4",
-	"workspaces": [
-		"packages/*"
-	],
 	"trustedDependencies": [
 		"sharp",
 		"workerd"
@@ -15,18 +12,10 @@
 		"node": ">=26.13"
 	},
 	"scripts": {
-		"package:build": "bun --filter cantraceviewer build",
-		"package:pack": "bun --filter cantraceviewer pack:artifact",
-		"package:pack:check": "bun --filter cantraceviewer pack:check",
-		"package:test:app": "node ./scripts/test-app-tarball.mjs",
-		"package:test": "vitest run --configLoader runner packages/core",
-		"package:check": "bun run wasm:check && bun run wasm:test && bun run wasm:check:bundle && bun run package:pack && bun run package:test:app",
-		"package:validate": "bun run package:check && bun run package:test",
 		"audit": "node scripts/audit.mjs",
-		"validate": "bun run lint && bun run package:check && bun run check:types && bun run test:run && bun run build:app",
-		"dev": "bun run package:build && vite",
-		"build": "bun run package:build && bun run build:app",
-		"build:app": "vite build && node scripts/prerender.mjs",
+		"validate": "bun run lint && bun run wasm:check && bun run wasm:test && bun run wasm:check:bundle && bun run check:types && bun run test && bun run build",
+		"dev": "vite",
+		"build": "vite build && node scripts/prerender.mjs",
 		"wasm:build": "bun run wasm:build:release",
 		"wasm:build:release": "./scripts/build-wasm.sh release",
 		"wasm:check:bundle": "./scripts/build-wasm.sh check",
@@ -35,12 +24,11 @@
 		"preview": "vite preview",
 		"deploy": "cf deploy ./dist",
 		"deploy:version": "cf workers versions create ./dist",
-		"check:types": "bun check -p tsconfig.json && bun check -p packages/core/tsconfig.json",
+		"check:types": "bun check -p tsconfig.json",
 		"lint": "bun fmt --check && oxlint",
 		"format": "bun fmt",
-		"test": "bun run package:build && bun run test:run",
-		"test:run": "vitest run --configLoader runner",
-		"bench:trace": "bun run package:build >&2 && node scripts/bench/run.mjs"
+		"test": "vitest run --configLoader runner",
+		"bench:trace": "node scripts/bench/run.mjs"
 	},
 	"devDependencies": {
 		"@babel/core": "^7.29.0",
@@ -65,7 +53,6 @@
 	"dependencies": {
 		"@base-ui/react": "^1.9.0",
 		"@tanstack/react-virtual": "3.14.23",
-		"cantraceviewer": "workspace:*",
 		"chartgpu": "0.4.0",
 		"class-variance-authority": "^0.7.1",
 		"clsx": "^2.1.1",

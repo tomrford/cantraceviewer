@@ -4,7 +4,7 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "$0")/.." && pwd)"
 crate_dir="$repo_root/wasm"
-out_dir="$repo_root/packages/core/src/wasm-bindgen"
+out_dir="$repo_root/src/core/wasm-bindgen"
 target_dir="$crate_dir/target/wasm32-unknown-unknown"
 
 mode="${1:-release}"

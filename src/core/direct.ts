@@ -1,5 +1,3 @@
-/// <reference lib="dom" />
-
 import { createHandleRegistry } from './handles.ts';
 import { assertByteLimit, dbcBytes, type ParsingLimits, snapshotLimits } from './limits.ts';
 import type { DirectClient } from './protocol.ts';
@@ -15,12 +13,7 @@ import type {
 } from './types.ts';
 import { Dbc as WasmDbc, initSync, Trace as WasmTrace } from './wasm-bindgen/cantraceviewer.js';
 
-export type * from './types.ts';
-export type { DirectClient } from './protocol.ts';
-export { DEFAULT_PARSING_LIMITS, type ParsingLimits } from './limits.ts';
-
-/** Compilation of bytes is synchronous. */
-export type DirectWasmInput = BufferSource | WebAssembly.Module;
+type DirectWasmInput = BufferSource | WebAssembly.Module;
 
 export const wasmUrl = new URL('./wasm-bindgen/cantraceviewer_bg.wasm', import.meta.url);
 

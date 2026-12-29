@@ -7,9 +7,9 @@ import {
 	type ClientWorkerEvent,
 	createCanTraceClientForWorker
 } from './client.ts';
-import { createDirectClient, type DirectClient, wasmUrl } from './direct.ts';
+import { createDirectClient, wasmUrl } from './direct.ts';
 import { DEFAULT_PARSING_LIMITS, type ParsingLimits } from './limits.ts';
-import type { WorkerRequest } from './protocol.ts';
+import type { DirectClient, WorkerRequest } from './protocol.ts';
 import { startWorkerRuntime, type WorkerRuntimeEndpoint } from './worker-runtime.ts';
 
 const wasm = readFileSync(wasmUrl);

@@ -1,8 +1,9 @@
-import type { CanTraceClient } from 'cantraceviewer';
-import { createCanTraceClient as createNodeClient } from 'cantraceviewer/node';
 import { afterAll } from 'vitest';
 
+import type { CanTraceClient } from '@/core/client';
 import { appStore, update } from '@/store/store';
+
+import { createNodeClient } from './node-client';
 
 export const transport = { client: null as CanTraceClient | null };
 

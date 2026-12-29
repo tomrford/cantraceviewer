@@ -10,4 +10,4 @@ This map is the maintained verification source. Cover every affected sub-feature
 - [Crosshairs and inspection](inspection.md): markers, held samples and deltas.
 - [Settings, help and export](settings-help-export.md): preferences, shortcuts, tour and image outputs.
 
-This seed map covers the main surfaces, not every parser variant. Add regression fixtures and independent expectations for formats, multiplexing, source choices and limits. Core checks use `nix develop -c bun run package:validate`; they cannot substitute for deployed browser proof. The app consumes the local core workspace. Regenerate the checked-in WASM bundle after Rust edits before verifying the app.
+This seed map covers the main surfaces, not every parser variant. Add regression fixtures and independent expectations for formats, multiplexing, source choices and limits. Run `nix develop -c bun run validate` for parser and app checks. Regenerate the checked-in WASM bundle after Rust edits before verifying the app.

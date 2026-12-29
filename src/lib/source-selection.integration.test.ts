@@ -4,7 +4,7 @@ import { deflateSync } from 'node:zlib';
 import * as idb from 'idb';
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('cantraceviewer', () => import('@/test/worker'));
+vi.mock('@/core/client', () => import('@/test/worker'));
 
 vi.mock('idb', () => ({ openDB: vi.fn(), deleteDB: vi.fn() }));
 

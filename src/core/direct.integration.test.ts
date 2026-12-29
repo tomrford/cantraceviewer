@@ -4,16 +4,10 @@ import { deflateSync } from 'node:zlib';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import {
-	createDirectClient,
-	type DbcHandle,
-	DEFAULT_PARSING_LIMITS,
-	type DirectClient,
-	type OpenDbcResult,
-	type OpenTraceResult,
-	type RawSource,
-	type TraceHandle
-} from '../dist/direct.js';
+import { createDirectClient, wasmUrl } from './direct.ts';
+import { DEFAULT_PARSING_LIMITS } from './limits.ts';
+import type { DirectClient } from './protocol.ts';
+import type { DbcHandle, OpenDbcResult, OpenTraceResult, RawSource, TraceHandle } from './types.ts';
 
 const fixturesDir = resolve('wasm/tests/fixtures');
 const identity = { canId: 288, isExtended: false, sizeBytes: 8 };
@@ -23,9 +17,7 @@ let dbcText: string;
 let ascBytes: Uint8Array;
 
 beforeAll(async () => {
-	wasmBytes = new Uint8Array(
-		await readFile(resolve('packages/core/dist/wasm-bindgen/cantraceviewer_bg.wasm'))
-	);
+	wasmBytes = new Uint8Array(await readFile(wasmUrl));
 	dbcText = await readFile(resolve(fixturesDir, 'agentic-demo.dbc'), 'utf8');
 	ascBytes = new Uint8Array(await readFile(resolve(fixturesDir, 'agentic-demo.asc')));
 	client = createDirectClient(await WebAssembly.compile(wasmBytes), {
@@ -38,7 +30,7 @@ afterAll(() => {
 	client?.close();
 });
 
-describe('cantraceviewer/direct', () => {
+describe('Direct parser', () => {
 	it('measures DBC strings as UTF-8 bytes and preserves view boundaries', () => {
 		for (const text of ['VERSION ""', 'CM_ "é € 😀 \ud800 \udc00";']) {
 			const bytes = new TextEncoder().encode(text);

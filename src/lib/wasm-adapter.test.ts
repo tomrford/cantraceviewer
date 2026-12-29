@@ -1,9 +1,9 @@
-import { type CanTraceClient, createCanTraceClient } from 'cantraceviewer';
 import { describe, expect, it, vi } from 'vitest';
 
+import { type CanTraceClient, createCanTraceClient } from '@/core/client';
 import { openDbc } from '@/lib/wasm';
 
-vi.mock('cantraceviewer', () => ({ createCanTraceClient: vi.fn() }));
+vi.mock('@/core/client', () => ({ createCanTraceClient: vi.fn() }));
 
 const createClientMock = vi.mocked(createCanTraceClient);
 
