@@ -34,7 +34,7 @@ try {
 
 // Include lazy chunks, the parser Worker and WASM even when the first visit never uses them.
 const worker = await readFile(new URL('service-worker.js', import.meta.url), 'utf8');
-const files = ['index.html', 'example.mf4', 'favicon.svg'];
+const files = ['example.mf4', 'favicon.svg'];
 const assets = await readdir(new URL('assets/', dist), { recursive: true, withFileTypes: true });
 for (const asset of assets) {
 	if (!asset.isFile()) continue;
@@ -44,13 +44,13 @@ for (const asset of assets) {
 
 const integrity = {};
 for (const path of files.sort()) {
-	// Cloudflare redirects /index.html to /.
-	const route = path === 'index.html' ? '/' : '/' + path;
 	const bytes = await readFile(new URL(path, dist));
-	integrity[route] = 'sha256-' + createHash('sha256').update(bytes).digest('base64');
+	integrity['/' + path] = 'sha256-' + createHash('sha256').update(bytes).digest('base64');
 }
-const version = createHash('sha256').update(worker).update(JSON.stringify(integrity)).digest('hex');
+// Cloudflare can inject per-request markup into HTML. Ship the exact shell with its worker.
+const manifest = { shell: await readFile(file, 'utf8'), integrity };
+const version = createHash('sha256').update(worker).update(JSON.stringify(manifest)).digest('hex');
 await writeFile(
 	new URL('sw.js', dist),
-	`self.precache = ${JSON.stringify({ version, integrity })};\n${worker}`
+	`self.precache = ${JSON.stringify({ version, ...manifest })};\n${worker}`
 );

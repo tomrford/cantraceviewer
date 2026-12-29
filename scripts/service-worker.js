@@ -1,10 +1,10 @@
 // The production build prepends the manifest after prerendering the app.
-const { version, integrity } = self.precache;
+const { version, shell, integrity } = self.precache;
 const prefix = 'cantraceviewer:precache:';
 const cacheName = prefix + version;
 
 self.addEventListener('install', (event) => {
-	// A missing file or another deployment's HTML must reject the whole install.
+	// A missing or mismatched asset must reject the whole install.
 	const requests = Object.entries(integrity).map(
 		([path, hash]) =>
 			new Request(path, {
@@ -35,9 +35,13 @@ self.addEventListener('fetch', (event) => {
 	if (url.origin !== self.location.origin) return;
 
 	// Navigation options such as ?renderer=canvas use the same app shell.
-	const shell =
-		request.mode === 'navigate' && (url.pathname === '/' || url.pathname === '/index.html');
-	const path = shell ? '/' : url.pathname + url.search;
+	if (request.mode === 'navigate' && (url.pathname === '/' || url.pathname === '/index.html')) {
+		event.respondWith(
+			new Response(shell, { headers: { 'Content-Type': 'text/html; charset=utf-8' } })
+		);
+		return;
+	}
+	const path = url.pathname + url.search;
 	if (!Object.hasOwn(integrity, path)) return;
 	event.respondWith(serve(path, request));
 });

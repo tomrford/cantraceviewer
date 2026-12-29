@@ -16,7 +16,7 @@ See the [core package README](packages/core/README.md) for its API, supported fo
 
 ## Offline use
 
-Open the app online and wait for “Ready for offline use.” You can then reopen the same URL in the same browser profile without a connection, including to load the demo or save a plot image. If the browser clears site data or evicts the cached files, visit online again.
+On your first online visit, the viewer downloads the app and demo in the background. Once Settings shows “Available offline”, you can refresh or reopen [cantraceviewer.com](https://cantraceviewer.com) without a connection in the same browser profile. A saved HTML file won’t work. If the browser clears site data or evicts the cached files, visit online again.
 
 Updates download in the background. Close all viewer tabs when you finish working, then reopen the app to use a downloaded update. This keeps an open trace on one version of the app.
 

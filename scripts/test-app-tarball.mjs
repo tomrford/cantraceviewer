@@ -211,8 +211,13 @@ async function checkOfflineInstall(dist, output) {
 		}
 	};
 	runInNewContext(await readFile(join(dist, 'sw.js'), 'utf8'), {
-		self: { addEventListener: (name, listener) => listeners.set(name, listener) },
+		self: {
+			location: { origin },
+			addEventListener: (name, listener) => listeners.set(name, listener)
+		},
 		caches: { open: async () => cache },
+		URL,
+		Response,
 		Request: class extends Request {
 			constructor(path, options) {
 				super(new URL(path, origin), options);
@@ -228,14 +233,27 @@ async function checkOfflineInstall(dist, output) {
 	assert(install, 'installation must wait for the precache');
 	await install;
 
-	const files = ['index.html', 'example.mf4', 'favicon.svg'];
+	// The production edge can rewrite HTML. A navigation must use this build's shell.
+	assert(!requests.has('/'), 'offline install must not depend on the live HTML');
+	let navigation;
+	listeners.get('fetch')({
+		request: { method: 'GET', mode: 'navigate', url: origin + '/?renderer=canvas' },
+		respondWith(response) {
+			navigation = response;
+		}
+	});
+	const shell = await navigation;
+	assert.match(shell.headers.get('content-type'), /^text\/html/i);
+	assert.equal(await shell.text(), await readFile(join(dist, 'index.html'), 'utf8'));
+
+	const files = ['example.mf4', 'favicon.svg'];
 	for (const path of output) {
 		if (path.startsWith('assets' + sep) && (await stat(join(dist, path))).isFile()) {
 			files.push(path.split(sep).join('/'));
 		}
 	}
 	for (const path of files) {
-		const route = path === 'index.html' ? '/' : '/' + path;
+		const route = '/' + path;
 		const bytes = await readFile(join(dist, path));
 		assert.equal(
 			requests.get(route),

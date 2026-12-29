@@ -1,8 +1,11 @@
 import { Popover as PopoverPrimitive } from '@base-ui/react/popover';
 import {
+	Check,
 	CircleQuestionMark,
+	CloudOff,
 	Cog,
 	createLucideIcon,
+	Download,
 	Laptop,
 	type LucideIcon,
 	Moon,
@@ -72,6 +75,23 @@ const legendOrderOptions: { value: LegendOrderMode; label: string; description: 
 		description: 'Group by value table or unit, then scale'
 	}
 ];
+
+const offlineBadges = {
+	preparing: { icon: Download, label: 'Preparing offline access' },
+	ready: { icon: Check, label: 'Available offline' },
+	unavailable: { icon: CloudOff, label: 'Offline access unavailable' }
+};
+
+function OfflineBadge() {
+	const status = useAppStore((s) => s.offlineStatus);
+	const { icon: Icon, label } = offlineBadges[status];
+	return (
+		<output className="inline-flex items-center gap-1 rounded-sm bg-muted px-1.5 py-0.5 text-[11px] leading-4 font-medium text-muted-foreground">
+			<Icon className="size-3" aria-hidden="true" />
+			{label}
+		</output>
+	);
+}
 
 /** Settings popover including its trigger. */
 export function SettingsPopover() {
@@ -162,8 +182,8 @@ export function SettingsPopover() {
 						onValueChange={([value]) => value && setPreference('theme', value)}
 					>
 						{themeOptions.map(({ value, label, icon: Icon }) => (
-							<Toggle key={value} value={value} variant="outline" size="lg">
-								<Icon data-icon="inline-start" />
+							<Toggle key={value} value={value} variant="outline" size="lg" className="gap-1.5">
+								<Icon className="size-3.5" />
 								{label}
 							</Toggle>
 						))}
@@ -177,7 +197,7 @@ export function SettingsPopover() {
 						value={timestampMode}
 						onValueChange={(value) => value && setPreference('timestampMode', value)}
 					>
-						<SelectTrigger id="settings-timestamp-mode" className="w-full">
+						<SelectTrigger id="settings-timestamp-mode" className="w-full leading-4">
 							<SelectValue />
 						</SelectTrigger>
 						<SelectContent>
@@ -197,7 +217,7 @@ export function SettingsPopover() {
 						value={legendOrder}
 						onValueChange={(value) => value && setPreference('legendOrder', value)}
 					>
-						<SelectTrigger id="settings-legend-order" className="w-full">
+						<SelectTrigger id="settings-legend-order" className="w-full leading-4">
 							<SelectValue />
 						</SelectTrigger>
 						<SelectContent>
@@ -212,13 +232,21 @@ export function SettingsPopover() {
 				</label>
 
 				<div className="grid gap-2 border-t pt-4">
-					<div className="text-xs font-medium text-muted-foreground">Persistent data</div>
+					<div className="flex items-center justify-between gap-2">
+						<div className="text-xs font-medium text-muted-foreground">Persistent data</div>
+						{import.meta.env.PROD && <OfflineBadge />}
+					</div>
 					<p className="text-xs text-muted-foreground">
 						Clears saved DBC files and browser preferences. Loaded traces stay in memory until you
 						close the tab.
 					</p>
-					<Button variant="destructive" size="lg" onClick={() => void resetPersistentData()}>
-						<RotateCcw data-icon="inline-start" className="size-4" />
+					<Button
+						variant="destructive"
+						size="lg"
+						className="gap-1.5 leading-4"
+						onClick={() => void resetPersistentData()}
+					>
+						<RotateCcw className="size-3.5" />
 						Reset persistent data
 					</Button>
 				</div>
