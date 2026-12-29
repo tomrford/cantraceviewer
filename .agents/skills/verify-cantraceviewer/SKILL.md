@@ -41,7 +41,7 @@ The feature map specifies alternate entry points and observable outcomes. These 
 
 Public WebMCP is an additional user surface. If your browser harness exposes it, discover the current document's tool names and schemas before calling them. Refresh discovery after navigation or when the tool list changes; follow the harness's handle-lifetime rules.
 
-Call only returned names/schemas; IDs vary by document. Logical names are `describe_session`, `search_signals`, `set_signal_selection`, `set_signal_axes`, `set_time_window`, `set_crosshairs`, `inspect_at_times`. Use bounded explicit-time/current-marker inspection. Never extract decoded arrays or WASM internals. If unavailable, drive visible controls and report tool-only checks unavailable. Tool proof does not verify the corresponding menu, key or gesture path.
+Call only returned names/schemas; IDs vary by document. UI SDK provides `snapshot`, `query` and `act` for the controls. The trace tools are `describe_session`, `search_signals`, `set_signal_selection`, `set_signal_axes`, `set_time_window`, `set_crosshairs`, `inspect_at_times`. Use bounded explicit-time/current-marker inspection. Never extract decoded arrays or WASM internals. If unavailable, drive visible controls and report tool-only checks unavailable. Tool proof does not verify the corresponding menu, key or gesture path.
 
 ## Evidence
 

@@ -1,6 +1,5 @@
-import { toast } from 'sonner';
-
 import { preloadWebGpuBackend } from '@/lib/plot/plot-backend-webgpu';
+import { toast } from '@/lib/toast';
 import {
 	adjacentWalkthroughStep,
 	WALKTHROUGH_VERSION,

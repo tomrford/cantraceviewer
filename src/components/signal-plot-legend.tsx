@@ -1,22 +1,18 @@
+import {
+	createMenuController,
+	Menu,
+	MenuContent,
+	MenuContextTrigger,
+	type MenuController,
+	MenuItem
+} from '@ui-sdk/react/menu';
 import { GripVertical, Plus, Trash2 } from 'lucide-react';
-import { type DragEvent, type KeyboardEvent, useState } from 'react';
+import { type DragEvent, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 
 import { SourceBadge } from '@/components/source-badge';
 import { Button, buttonVariants } from '@/components/ui/button';
-import {
-	ContextMenu,
-	ContextMenuContent,
-	ContextMenuItem,
-	ContextMenuTrigger
-} from '@/components/ui/context-menu';
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue
-} from '@/components/ui/select';
+import { Choice } from '@/components/ui/select';
 import {
 	crosshairById,
 	type LegendCrosshairMode,
@@ -52,7 +48,7 @@ export function SignalPlotLegend() {
 	const hasC1 = useAppStore((s) => crosshairById(s.crosshairs, 1) !== null);
 	const hasC2 = useAppStore((s) => crosshairById(s.crosshairs, 2) !== null);
 	const mode = useAppStore((s) => s.legendCrosshairMode);
-	const [moveSignalKey, setMoveSignalKey] = useState<string | null>(null);
+	const [moveMenu] = useState(() => createMenuController<string>());
 
 	const options: { value: LegendCrosshairMode; label: string }[] = [];
 	if (hasC1) options.push({ value: 'c1', label: 'Value at C1' });
@@ -70,68 +66,61 @@ export function SignalPlotLegend() {
 			{options.length > 0 && (
 				<div className="mb-3 flex items-center justify-between gap-2">
 					<span className="text-xs font-medium text-muted-foreground">Legend values</span>
-					<Select
+					<Choice
+						aria-label="Legend values"
+						className="w-36"
 						items={options}
 						value={mode}
-						onValueChange={(value) => value !== null && setLegendCrosshairMode(value)}
-					>
-						<SelectTrigger className="w-36">
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							{options.map((option) => (
-								<SelectItem key={option.value} value={option.value}>
-									{option.label}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
+						onValueChange={setLegendCrosshairMode}
+					/>
 				</div>
 			)}
 
 			{/* Keep the menu mounted while a move reparents its trigger into another axis. */}
-			<ContextMenu>
+			<Menu controller={moveMenu}>
 				<div className={multiAxis ? 'space-y-1' : 'space-y-2'}>
 					{axes.map((axis) => (
-						<LegendAxisGroup
-							key={axis.id}
-							axis={axis}
-							showHeader={multiAxis}
-							onMoveMenu={setMoveSignalKey}
-						/>
+						<LegendAxisGroup key={axis.id} axis={axis} showHeader={multiAxis} moveMenu={moveMenu} />
 					))}
 				</div>
-				{moveSignalKey !== null && (
-					<ContextMenuContent
-						align="start"
-						className="w-48"
-						aria-label="Move signal to another Y axis"
-						// Moving axes remounts the row; let the menu restore focus to its new trigger.
-						finalFocus={() => document.getElementById(moveTriggerId(moveSignalKey))}
-					>
-						<div className="px-2 py-1 text-xs font-medium text-muted-foreground">Move to</div>
-						{axes.map((target) => (
-							<ContextMenuItem
-								key={target.id}
-								className="h-6 font-normal [&_svg]:size-3"
-								disabled={target.signals.some((view) => view.signal.key === moveSignalKey)}
-								onClick={() => assignAxis(moveSignalKey, target.id)}
-							>
-								{target.label}
-							</ContextMenuItem>
-						))}
-						{addable && (
-							<ContextMenuItem
-								className="h-6 font-normal [&_svg]:size-3"
-								onClick={() => assignToNewAxis(moveSignalKey)}
-							>
-								<Plus />
-								New Y axis
-							</ContextMenuItem>
-						)}
-					</ContextMenuContent>
-				)}
-			</ContextMenu>
+				<MenuContent<string>
+					align="start"
+					className="w-48"
+					aria-label="Move signal to another Y axis"
+					// Moving axes remounts the row; let the menu restore focus to its new trigger.
+					finalFocus={() => {
+						const key = moveMenu.getPayload();
+						return key ? document.getElementById(moveTriggerId(key)) : null;
+					}}
+				>
+					{({ payload: moveSignalKey }) =>
+						moveSignalKey && (
+							<>
+								<div className="px-2 py-1 text-xs font-medium text-muted-foreground">Move to</div>
+								{axes.map((target) => (
+									<MenuItem
+										key={target.id}
+										className="h-6 font-normal [&_svg]:size-3"
+										disabled={target.signals.some((view) => view.signal.key === moveSignalKey)}
+										onSelect={() => assignAxis(moveSignalKey, target.id)}
+									>
+										{target.label}
+									</MenuItem>
+								))}
+								{addable && (
+									<MenuItem
+										className="h-6 font-normal [&_svg]:size-3"
+										onSelect={() => assignToNewAxis(moveSignalKey)}
+									>
+										<Plus />
+										New Y axis
+									</MenuItem>
+								)}
+							</>
+						)
+					}
+				</MenuContent>
+			</Menu>
 
 			{addable && (
 				<Button variant="outline" className="mt-2 w-full" onClick={() => addAxis()}>
@@ -176,11 +165,11 @@ function LegendReadout({ multiAxis }: { multiAxis: boolean }) {
 function LegendAxisGroup({
 	axis,
 	showHeader,
-	onMoveMenu
+	moveMenu
 }: {
 	axis: PlotAxisView;
 	showHeader: boolean;
-	onMoveMenu: (key: string) => void;
+	moveMenu: MenuController<string>;
 }) {
 	const cursorText = useAppStore((s) =>
 		showHeader && axis.signals.length > 0 ? axisCursorText(s, axis.id) : null
@@ -246,7 +235,7 @@ function LegendAxisGroup({
 			) : (
 				<ul className="space-y-2">
 					{axis.signals.map((view) => (
-						<LegendSignalRow key={view.signal.key} view={view} onMoveMenu={onMoveMenu} />
+						<LegendSignalRow key={view.signal.key} view={view} moveMenu={moveMenu} />
 					))}
 				</ul>
 			)}
@@ -256,10 +245,10 @@ function LegendAxisGroup({
 
 function LegendSignalRow({
 	view,
-	onMoveMenu
+	moveMenu
 }: {
 	view: DecodedPlotSignal;
-	onMoveMenu: (key: string) => void;
+	moveMenu: MenuController<string>;
 }) {
 	const { signal } = view;
 	// Only `value` follows a crosshair drag; `movable` is a boolean, so axis edits elsewhere don't re-render the row.
@@ -279,28 +268,6 @@ function LegendSignalRow({
 		event.dataTransfer.setDragImage(row, event.clientX - left, event.clientY - top);
 	}
 
-	function openMoveMenuFromKey(event: KeyboardEvent<HTMLElement>) {
-		if (
-			event.key !== 'Enter' &&
-			event.key !== ' ' &&
-			event.key !== 'ContextMenu' &&
-			!(event.shiftKey && event.key === 'F10')
-		)
-			return;
-		event.preventDefault();
-		// Base UI's context trigger handles pointer events only. Use the same path for keyboard
-		// activation, anchored to the grip instead of the last mouse position.
-		const rect = event.currentTarget.getBoundingClientRect();
-		event.currentTarget.dispatchEvent(
-			new MouseEvent('contextmenu', {
-				bubbles: true,
-				cancelable: true,
-				clientX: rect.left,
-				clientY: rect.bottom
-			})
-		);
-	}
-
 	return (
 		<li
 			className={cn(
@@ -315,14 +282,23 @@ function LegendSignalRow({
 			)}
 		>
 			{movable && (
-				<ContextMenuTrigger
+				<MenuContextTrigger
 					render={<button type="button" aria-label={`Move ${signal.label} to another Y axis`} />}
 					id={moveTriggerId(signal.key)}
 					draggable
 					onDragStart={startDrag}
-					onContextMenu={() => onMoveMenu(signal.key)}
-					onTouchStart={() => onMoveMenu(signal.key)}
-					onKeyDown={openMoveMenuFromKey}
+					payload={signal.key}
+					onKeyDown={(event) => {
+						if (
+							event.key !== 'Enter' &&
+							event.key !== ' ' &&
+							event.key !== 'ContextMenu' &&
+							!(event.shiftKey && event.key === 'F10')
+						)
+							return;
+						event.preventDefault();
+						void moveMenu.open({ anchor: event.currentTarget, payload: signal.key });
+					}}
 					aria-haspopup="menu"
 					title="Drag to another Y axis; right-click or press Enter for move options"
 					className={cn(
@@ -331,7 +307,7 @@ function LegendSignalRow({
 					)}
 				>
 					<GripVertical className="size-3.5" />
-				</ContextMenuTrigger>
+				</MenuContextTrigger>
 			)}
 
 			<span className="size-2 rounded-full" style={{ backgroundColor: view.color }} />

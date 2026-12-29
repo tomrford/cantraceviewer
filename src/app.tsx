@@ -1,3 +1,4 @@
+import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip';
 import {
 	AudioWaveform,
 	CircleQuestionMark,
@@ -16,11 +17,9 @@ import { SettingsPopover } from '@/components/settings-popover';
 import { ShortcutKey } from '@/components/shortcut-key';
 import { SignalPlot } from '@/components/signal-plot';
 import { SignalSelectorDialog } from '@/components/signal-selector-dialog';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { DialogTrigger } from '@/components/ui/dialog';
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader } from '@/components/ui/empty';
-import { Toaster } from '@/components/ui/sonner';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import { Toaster } from '@/components/ui/toaster';
 import { Walkthrough } from '@/components/walkthrough';
 import { useAppShortcuts } from '@/hooks/use-app-shortcuts';
 import { useFileDrop } from '@/hooks/use-file-drop';
@@ -30,7 +29,6 @@ import { countSignals } from '@/lib/utils';
 import { shouldShowWalkthrough } from '@/lib/walkthrough';
 import { openDemoTrace, openTraceFile, startWalkthrough } from '@/store/app-shell';
 import type { TraceFileEntry } from '@/store/derive';
-import { isDark } from '@/store/preferences';
 import { useAppStore } from '@/store/store';
 import { clearTraceError } from '@/store/trace-file';
 
@@ -39,7 +37,6 @@ const LANDING_TITLE = 'Plot CAN bus logs in your browser';
 const LANDING_DESCRIPTION = `Open an ${TRACE_FILE_FORMAT_NAMES} trace. Decode raw CAN with a DBC or plot native MF4 signals. Files stay on this device.`;
 
 export function App() {
-	const dark = useAppStore(isDark);
 	const title = useAppStore((s) => (s.trace ? `${s.traceName} | ${SITE_TITLE}` : SITE_TITLE));
 
 	useEffect(() => {
@@ -48,20 +45,19 @@ export function App() {
 
 	return (
 		<>
-			<TooltipProvider delay={500}>
-				<main className="hidden min-h-screen items-center justify-center bg-background px-6 text-center too-small:flex">
-					<div className="max-w-md space-y-2">
-						<h1 className="text-base font-medium text-foreground">{LANDING_TITLE}</h1>
-						<p className="text-sm text-muted-foreground">{LANDING_DESCRIPTION}</p>
-						<p className="text-sm text-muted-foreground">
-							CAN Trace Viewer needs a viewport of at least 600 px wide and 500 px tall. It works
-							best on desktop or tablet.
-						</p>
-					</div>
-				</main>
-				<AppShell />
-			</TooltipProvider>
-			<Toaster position="bottom-center" theme={dark ? 'dark' : 'light'} />
+			<main className="hidden min-h-screen items-center justify-center bg-background px-6 text-center too-small:flex">
+				<div className="max-w-md space-y-2">
+					<h1 className="text-base font-medium text-foreground">{LANDING_TITLE}</h1>
+					<p className="text-sm text-muted-foreground">{LANDING_DESCRIPTION}</p>
+					<p className="text-sm text-muted-foreground">
+						CAN Trace Viewer needs a viewport of at least 600 px wide and 500 px tall. It works best
+						on desktop or tablet.
+					</p>
+				</div>
+			</main>
+			<AppShell />
+
+			<Toaster />
 		</>
 	);
 }
@@ -93,7 +89,7 @@ function AppShell() {
 
 	const runShortcut = useAppShortcuts(shortcutState, {
 		openTrace: chooseTraceFile,
-		focusSignalSearch: () => signalSearchInput.current?.focus()
+		focusSignalSearch: () => signalSearchInput.current?.select()
 	});
 
 	const { dropActive: traceDragged, dropHandlers } = useFileDrop((files) => {
@@ -110,11 +106,11 @@ function AppShell() {
 			>
 				<div className="flex items-center gap-2">
 					<SignalSelectorDialog searchInputRef={signalSearchInput}>
-						<Tooltip>
+						<Tooltip delay={500}>
 							<TooltipTrigger
 								render={
 									<DialogTrigger
-										render={<Button size="icon-lg" />}
+										className={buttonVariants({ size: 'icon-lg' })}
 										data-walkthrough-target="signal-selector"
 										aria-label="Open signal selector"
 									/>
@@ -149,9 +145,7 @@ function AppShell() {
 				/>
 
 				<div className="flex items-center gap-2" data-walkthrough-target="plot-controls">
-					<div className="flex items-center">
-						<PlotToolbar disabled={shortcutState.plotControlsDisabled} />
-					</div>
+					<PlotToolbar disabled={shortcutState.plotControlsDisabled} />
 					<SettingsPopover />
 				</div>
 			</header>
@@ -179,7 +173,7 @@ function AppShell() {
 
 function RendererFallbackBadge({ reason }: { reason: string }) {
 	return (
-		<Tooltip>
+		<Tooltip delay={500}>
 			<TooltipTrigger
 				render={
 					<button
@@ -209,7 +203,7 @@ function TraceButton({
 	const metadata = entry ? formatTraceMetadata(entry) : null;
 
 	return (
-		<Tooltip>
+		<Tooltip delay={500}>
 			<TooltipTrigger
 				render={
 					<Button
@@ -217,6 +211,8 @@ function TraceButton({
 						size="lg"
 						className="pointer-events-auto w-full max-w-[min(28rem,calc(100vw-12rem))] shrink justify-start lg:w-auto"
 						data-walkthrough-target="trace"
+						focusableWhenDisabled
+						data-agent-hidden=""
 						disabled={openingTrace}
 						aria-label={openingTrace ? 'Loading trace' : 'Load trace'}
 						onClick={onOpenTrace}
@@ -266,13 +262,13 @@ function Landing({
 			{...props}
 		>
 			{dropActive && <DropOverlay>Drop trace to open</DropOverlay>}
-			<Empty className="max-w-md border-0">
-				<EmptyHeader>
+			<div className="flex w-full max-w-md flex-col items-center gap-4 p-6 text-center text-balance">
+				<div className="flex max-w-sm flex-col items-center gap-1">
 					<h1 className="font-heading text-base font-medium tracking-tight">{LANDING_TITLE}</h1>
-					<EmptyDescription>{LANDING_DESCRIPTION}</EmptyDescription>
-				</EmptyHeader>
-				<EmptyContent className="max-w-none flex-row flex-wrap justify-center">
-					<Button size="lg" disabled={openingTrace} onClick={onOpenTrace}>
+					<p className="text-xs/relaxed text-muted-foreground">{LANDING_DESCRIPTION}</p>
+				</div>
+				<div className="flex flex-wrap justify-center gap-2">
+					<Button data-agent-hidden="" size="lg" disabled={openingTrace} onClick={onOpenTrace}>
 						{openingTrace ? (
 							<>
 								<LoaderCircle data-icon="inline-start" className="size-4 animate-spin" />
@@ -299,8 +295,8 @@ function Landing({
 							First time? Take a tour
 						</Button>
 					)}
-				</EmptyContent>
-			</Empty>
+				</div>
+			</div>
 		</section>
 	);
 }

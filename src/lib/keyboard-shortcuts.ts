@@ -168,4 +168,4 @@ function isEditableShortcutTarget(target: ShortcutTarget | null): boolean {
 }
 
 const TRANSIENT_SURFACE_SELECTOR =
-	'[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-slot="context-menu-content"], [data-slot="context-menu-sub-content"], [data-slot="select-content"], [data-slot="alert-dialog-content"]';
+	'[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';

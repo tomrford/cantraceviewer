@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 
-import { afterAll, afterEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 
 vi.mock('@/core/client', () => import('@/test/worker'));
 
@@ -9,8 +9,8 @@ import {
 	type SelectorListRow,
 	selectorRows
 } from '@/lib/selector-list';
-import { mountWebMcp } from '@/lib/webmcp';
-import type { WebMcpTool } from '@/lib/webmcp-tools';
+import { storeHost } from '@/lib/webmcp';
+import { createWebMcpTools } from '@/lib/webmcp-tools';
 import { openTraceFile, resetPersistentData } from '@/store/app-shell';
 import { addDbcFiles, resetDbcLibrary } from '@/store/dbc-files';
 import {
@@ -21,13 +21,8 @@ import {
 } from '@/store/plot-data';
 import { appStore, update } from '@/store/store';
 
-const tools = new Map<string, WebMcpTool>();
-const unmount = mountWebMcp({
-	registerTool: async (tool) => {
-		tools.set(tool.name, tool);
-	}
-});
-afterAll(unmount);
+const tools = new Map(createWebMcpTools(storeHost).map((tool) => [tool.name, tool]));
+
 afterEach(async () => {
 	clearSelectedSignals();
 	await resetDbcLibrary();

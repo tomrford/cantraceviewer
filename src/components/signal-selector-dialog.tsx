@@ -1,4 +1,8 @@
-import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
+import { Dialog, DialogClose, DialogContent, DialogTitle } from '@ui-sdk/react/dialog';
+import { Input } from '@ui-sdk/react/input';
+import { Label } from '@ui-sdk/react/label';
+import { Toggle, ToggleGroup } from '@ui-sdk/react/toggle';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip';
 import { Check, ListFilter, Plus, Search, X } from 'lucide-react';
 import { type ReactNode, type RefObject, useDeferredValue, useId, useRef, useState } from 'react';
 
@@ -6,14 +10,9 @@ import { DropOverlay } from '@/components/drop-overlay';
 import { ErrorDialog } from '@/components/error-dialog';
 import { PanelHeader } from '@/components/panel-header';
 import { SelectorTree } from '@/components/selector-tree';
-import { Button } from '@/components/ui/button';
-import { Dialog, DialogClose, DialogPortal, DialogTitle } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Toggle } from '@/components/ui/toggle';
-import { ToggleGroup } from '@/components/ui/toggle-group';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { useFileDrop } from '@/hooks/use-file-drop';
+import { useSignalSearch } from '@/hooks/use-signal-search';
 import { dbcFilesFromDrop } from '@/lib/file-drop';
 import { panelShadow } from '@/lib/panel-shadow';
 import {
@@ -61,18 +60,21 @@ export function SignalSelectorDialog({
 	// The list follows the deferred query, so typing stays responsive on large catalogues.
 	const query = useDeferredValue(search);
 	const filtering = query.trim().length > 0 || activeOnly;
-	const isExpanded = filtering
-		? (key: string) => !collapsedWhileFiltering.has(key)
-		: (key: string) => expansion.has(key);
+
+	const navigation = useSignalSearch({
+		open,
+		query,
+		activeOnly,
+		hideUnavailable,
+		expansion,
+		collapsedWhileFiltering,
+		onToggle: handleToggleSignal
+	});
 
 	function changeSearch(value: string) {
+		navigation.resetCursor();
 		setSearch(value);
 		if (value.trim().length === 0 && !activeOnly) setCollapsedWhileFiltering(new Set());
-	}
-
-	function toggleActiveOnly() {
-		setActiveOnly(!activeOnly);
-		if (activeOnly && search.trim().length === 0) setCollapsedWhileFiltering(new Set());
 	}
 
 	async function addFiles(files: File[]) {
@@ -113,7 +115,9 @@ export function SignalSelectorDialog({
 	];
 
 	function changeFilters(values: string[]) {
-		if (values.includes('active') !== activeOnly) toggleActiveOnly();
+		const active = values.includes('active');
+		if (!active && activeOnly && !search.trim()) setCollapsedWhileFiltering(new Set());
+		setActiveOnly(active);
 		setHideUnavailable(values.includes('available'));
 	}
 
@@ -128,134 +132,131 @@ export function SignalSelectorDialog({
 				open={open}
 				onOpenChange={setSignalSelectorOpen}
 				modal={false}
-				disablePointerDismissal
+				closeOnOutsidePress={false}
 			>
 				{children}
-				<DialogPortal>
-					<DialogPrimitive.Popup
-						data-walkthrough-target="signal-selector-panel"
-						aria-modal="false"
-						// Touch keeps the default so opening the panel does not raise the on-screen keyboard.
-						initialFocus={(type) => (type === 'touch' ? true : searchInputRef.current)}
-						// Overlays its trigger: the close button lands exactly where the trigger sits.
-						className="fixed top-2 left-2 z-50 grid h-[calc(100vh-1rem)] w-[min(26rem,calc(100vw-1rem))] origin-top-left grid-rows-[auto_minmax(0,1fr)] gap-3 overflow-hidden rounded-lg border border-border/70 bg-popover/90 p-4 pt-14 text-xs text-popover-foreground outline-hidden backdrop-blur-md duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95"
-						style={panelShadow}
-						{...dropHandlers}
-					>
-						{dropActive && (
-							<DropOverlay className="rounded-lg bg-popover/25">Drop DBC files to add</DropOverlay>
-						)}
 
-						<input
-							ref={dbcInput}
-							className="hidden"
-							type="file"
-							accept=".dbc,text/plain"
+				<DialogContent
+					data-walkthrough-target="signal-selector-panel"
+					aria-modal="false"
+					// Overlays its trigger: the close button lands exactly where the trigger sits.
+					className="fixed top-2 left-2 z-50 grid h-[calc(100vh-1rem)] w-[min(26rem,calc(100vw-1rem))] origin-top-left grid-rows-[auto_minmax(0,1fr)] gap-3 overflow-hidden rounded-lg border border-border/70 bg-popover/90 p-4 pt-14 text-xs text-popover-foreground outline-hidden backdrop-blur-md"
+					style={panelShadow}
+					{...dropHandlers}
+				>
+					{dropActive && (
+						<DropOverlay className="rounded-lg bg-popover/25">Drop DBC files to add</DropOverlay>
+					)}
+
+					<input
+						ref={dbcInput}
+						className="hidden"
+						type="file"
+						accept=".dbc,text/plain"
+						multiple
+						onChange={(event) => {
+							const files = Array.from(event.currentTarget.files ?? []);
+							event.currentTarget.value = '';
+							void addFiles(files);
+						}}
+					/>
+					{/* First focusable control so the SDK can defer the keyboard on touch. */}
+
+					<div className="flex items-center gap-2">
+						<div className="relative min-w-0 flex-1">
+							<Label htmlFor={searchId} className="sr-only">
+								Search
+							</Label>
+							<Input
+								ref={searchInputRef}
+								id={searchId}
+								value={search}
+								onFocus={navigation.onFocus}
+								onBlur={navigation.onBlur}
+								onKeyDown={navigation.onKeyDown}
+								onValueChange={changeSearch}
+								placeholder="Filter signals..."
+								className="h-8 w-full rounded-md border border-input bg-transparent ps-8 pe-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+							/>
+							<Search className="pointer-events-none absolute inset-s-2 top-1/2 size-4 -translate-y-1/2 opacity-50 select-none" />
+						</div>
+						<ToggleGroup
 							multiple
-							onChange={(event) => {
-								const files = Array.from(event.currentTarget.files ?? []);
-								event.currentTarget.value = '';
-								void addFiles(files);
-							}}
-						/>
-
-						<PanelHeader>
-							<DialogClose
-								render={<Button variant="ghost" size="icon-lg" />}
-								aria-label="Close signal selector"
-							>
-								<X className="size-4" />
-							</DialogClose>
-							<DialogTitle className="text-center">Signal Selector</DialogTitle>
-							<Tooltip>
+							aria-label="Signal filters"
+							value={filterValues}
+							onValueChange={changeFilters}
+						>
+							<Tooltip delay={500}>
 								<TooltipTrigger
 									render={
-										<Button
-											data-walkthrough-target="add-dbc"
-											variant="ghost"
-											size="icon-lg"
-											className="justify-self-end"
-											disabled={isLoading}
-											aria-label={addDbcLabel}
-											onClick={() => dbcInput.current?.click()}
+										<Toggle value="active" className="size-8 px-0" aria-label={activeOnlyLabel} />
+									}
+								>
+									<Check className="size-4" />
+								</TooltipTrigger>
+								<TooltipContent>{activeOnlyLabel}</TooltipContent>
+							</Tooltip>
+							<Tooltip delay={500}>
+								<TooltipTrigger
+									render={
+										<Toggle
+											value="available"
+											className="size-8 px-0"
+											aria-label={unavailableLabel}
 										/>
 									}
 								>
-									<Plus className="size-4" />
+									<ListFilter className="size-4" />
 								</TooltipTrigger>
-								<TooltipContent>{addDbcLabel}</TooltipContent>
+								<TooltipContent>{unavailableLabel}</TooltipContent>
 							</Tooltip>
-						</PanelHeader>
+						</ToggleGroup>
+					</div>
 
-						<div className="flex items-center gap-2">
-							<div className="relative min-w-0 flex-1">
-								<Label htmlFor={searchId} className="sr-only">
-									Search
-								</Label>
-								<Input
-									ref={searchInputRef}
-									id={searchId}
-									value={search}
-									onChange={(event) => changeSearch(event.currentTarget.value)}
-									placeholder="Filter signals..."
-									className="ps-8"
-								/>
-								<Search className="pointer-events-none absolute inset-s-2 top-1/2 size-4 -translate-y-1/2 opacity-50 select-none" />
-							</div>
-							<ToggleGroup
-								multiple
-								aria-label="Signal filters"
-								value={filterValues}
-								onValueChange={changeFilters}
+					<PanelHeader>
+						<DialogClose
+							className={buttonVariants({ variant: 'ghost', size: 'icon-lg' })}
+							aria-label="Close signal selector"
+						>
+							<X className="size-4" />
+						</DialogClose>
+						<DialogTitle className="text-center">Signal Selector</DialogTitle>
+						<Tooltip delay={500}>
+							<TooltipTrigger
+								render={
+									<Button
+										data-walkthrough-target="add-dbc"
+										variant="ghost"
+										size="icon-lg"
+										className="justify-self-end"
+										data-agent-hidden=""
+										focusableWhenDisabled
+										disabled={isLoading}
+										aria-label={addDbcLabel}
+										onClick={() => dbcInput.current?.click()}
+									/>
+								}
 							>
-								<Tooltip>
-									<TooltipTrigger
-										render={
-											<Toggle
-												value="active"
-												variant="outline"
-												size="lg"
-												className="size-8 px-0"
-												aria-label={activeOnlyLabel}
-											/>
-										}
-									>
-										<Check className="size-4" />
-									</TooltipTrigger>
-									<TooltipContent>{activeOnlyLabel}</TooltipContent>
-								</Tooltip>
-								<Tooltip>
-									<TooltipTrigger
-										render={
-											<Toggle
-												value="available"
-												variant="outline"
-												size="lg"
-												className="size-8 px-0"
-												aria-label={unavailableLabel}
-											/>
-										}
-									>
-										<ListFilter className="size-4" />
-									</TooltipTrigger>
-									<TooltipContent>{unavailableLabel}</TooltipContent>
-								</Tooltip>
-							</ToggleGroup>
-						</div>
-
-						<SelectorTree
-							query={query}
-							activeOnly={activeOnly}
-							hideUnavailable={hideUnavailable}
-							isExpanded={isExpanded}
-							getInitialScrollTop={() => scrollTop.current}
-							onScrollTopChange={(top) => (scrollTop.current = top)}
-							onExpandedChange={setExpanded}
-							onRemoveDbc={(id) => void removeDbc(id)}
-							onToggleSignal={handleToggleSignal}
-						/>
-					</DialogPrimitive.Popup>
-				</DialogPortal>
+								<Plus className="size-4" />
+							</TooltipTrigger>
+							<TooltipContent>{addDbcLabel}</TooltipContent>
+						</Tooltip>
+					</PanelHeader>
+					<output className="sr-only" htmlFor={searchId}>
+						{navigation.announcement}
+					</output>
+					<SelectorTree
+						rows={navigation.rows}
+						highlight={navigation.highlight}
+						getInitialScrollTop={() => scrollTop.current}
+						onScrollTopChange={(top) => {
+							if (open) scrollTop.current = top;
+						}}
+						onExpandedChange={setExpanded}
+						onRemoveDbc={(id) => void removeDbc(id)}
+						onToggleSignal={handleToggleSignal}
+					/>
+				</DialogContent>
 			</Dialog>
 
 			<ErrorDialog title="DBC failed to open" message={dbcError} onDismiss={clearDbcError} />

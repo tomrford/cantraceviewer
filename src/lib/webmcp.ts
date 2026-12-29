@@ -1,4 +1,7 @@
+import type { AgentAction } from '@ui-sdk/react/agent';
+
 import { displayDbcName } from '@/lib/dbc-file-types';
+import { shortcutLabel } from '@/lib/keyboard-shortcuts';
 import { crosshairAt, crosshairById, type LegendCrosshairMode } from '@/lib/plot/plot-crosshair';
 import { valueAtRatio } from '@/lib/plot/plot-viewport';
 import { EMPTY_AXIS_RANGE } from '@/lib/plot/signal-plot-data';
@@ -13,7 +16,7 @@ import {
 import { axisFitRange } from '@/store/derive';
 import { addAxis, assignAxis } from '@/store/plot-axes';
 import { isSignalSelected, signalDecodeStatus, toggleSignal } from '@/store/plot-data';
-import { resetZoom, setCrosshairs, setViewport } from '@/store/plot-view';
+import { setCrosshairs, setViewport } from '@/store/plot-view';
 import { type AppState, appStore } from '@/store/store';
 
 /** WebMCP cursor values are in primary-axis units; before anything is plotted that axis is 0-1. */
@@ -21,7 +24,7 @@ function primaryFitRange(state: AppState) {
 	return axisFitRange(state.plotModel, PRIMARY_Y_AXIS_ID) ?? EMPTY_AXIS_RANGE;
 }
 
-export type ModelContext = {
+type ModelContext = {
 	registerTool: (tool: WebMcpTool, options?: { signal?: AbortSignal }) => Promise<void>;
 };
 
@@ -31,15 +34,59 @@ declare global {
 	}
 }
 
-export function mountWebMcp(context: ModelContext | undefined = document.modelContext): () => void {
-	if (typeof context?.registerTool !== 'function') return () => {};
+const plotButtons = new Set([
+	shortcutLabel('zoomIn'),
+	shortcutLabel('zoomOut'),
+	shortcutLabel('resetZoom'),
+	'Add Y axis'
+]);
 
+// A generic press on a dialog or popover could reach file pickers, saved-file deletion or reset.
+export function allowUiAction({ component, action, label }: AgentAction): boolean {
+	if (!label) return false;
+	switch (component) {
+		case 'button':
+			return action === 'press' && plotButtons.has(label);
+		case 'menu':
+			return label === 'Manage crosshairs' && (action === 'setOpen' || action === 'press');
+		case 'dialog':
+			return (
+				action === 'setOpen' && (label === 'Open signal selector' || label === 'Signal Selector')
+			);
+		case 'popover':
+			return action === 'setOpen' && (label === 'Open settings' || label === 'Settings');
+		case 'input':
+			return label === 'Search' && (action === 'setValue' || action === 'clear');
+		case 'toggle':
+			return (
+				action === 'setPressed' ||
+				((label === 'Theme' || label === 'Signal filters') && action === 'setValue')
+			);
+		case 'select':
+			return action === 'setValue';
+		default:
+			return false;
+	}
+}
+
+export function mountWebMcp(): () => void {
+	const context = document.modelContext;
+	if (typeof context?.registerTool !== 'function') return () => {};
 	const controller = new AbortController();
-	void registerTools(context, createWebMcpTools(storeHost), controller.signal);
+	const { signal } = controller;
+	void registerTraceTools(context, createWebMcpTools(storeHost), signal);
+	// Only initialise the agent when the browser supports WebMCP.
+	void import('@ui-sdk/react/agent')
+		.then(({ createAgent, registerTools }) => {
+			if (signal.aborted) return;
+			const stop = registerTools(createAgent(), { allow: allowUiAction });
+			signal.addEventListener('abort', stop, { once: true });
+		})
+		.catch((error) => console.warn('WebMCP UI tools unavailable', error));
 	return () => controller.abort();
 }
 
-async function registerTools(
+async function registerTraceTools(
 	context: ModelContext,
 	tools: WebMcpTool[],
 	signal: AbortSignal
@@ -79,11 +126,10 @@ export const storeHost = {
 			readout: legendCrosshairMode
 		};
 	},
-	setTimeWindow: (range: WebMcpTimeRange | null) => {
+	setTimeWindow: (range: WebMcpTimeRange) => {
 		const active = appStore.getState().activeViewport;
 		if (active === null) return null;
-		if (range === null) resetZoom();
-		else setViewport({ ...active, xMin: range.startMs, xMax: range.endMs });
+		setViewport({ ...active, xMin: range.startMs, xMax: range.endMs });
 		const applied = appStore.getState().activeViewport;
 		return applied === null ? null : { startMs: applied.xMin, endMs: applied.xMax };
 	},

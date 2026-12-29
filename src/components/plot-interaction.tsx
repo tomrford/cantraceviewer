@@ -1,3 +1,4 @@
+import { MenuContextTrigger } from '@ui-sdk/react/menu';
 import {
 	type MouseEvent,
 	type PointerEvent,
@@ -9,7 +10,6 @@ import {
 	useState
 } from 'react';
 
-import { ContextMenuTrigger } from '@/components/ui/context-menu';
 import { plotWheelAction } from '@/lib/plot/plot-interaction-policy';
 import { plotAreaRect, type PlotRatioPoint, ratioInArea } from '@/lib/plot/plot-pointer';
 import {
@@ -194,7 +194,7 @@ export function PlotInteraction({
 	}, []);
 
 	return (
-		<ContextMenuTrigger
+		<MenuContextTrigger
 			ref={wrapperRef}
 			className="contents"
 			onPointerDownCapture={startMiddleDrag}
@@ -227,7 +227,7 @@ export function PlotInteraction({
 				</span>
 			</button>
 			{children}
-		</ContextMenuTrigger>
+		</MenuContextTrigger>
 	);
 }
 

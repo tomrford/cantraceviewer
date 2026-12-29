@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { buildSelectorSearchIndexes, type SelectorDbcFile } from '@/lib/selector-list';
 import type { DecodedPlotSignal, SignalFormat } from '@/lib/signal';
-import { type ModelContext, mountWebMcp, storeHost } from '@/lib/webmcp';
+import { allowUiAction, mountWebMcp, storeHost } from '@/lib/webmcp';
 import { createWebMcpTools, type WebMcpHost } from '@/lib/webmcp-tools';
 import type { TraceFileEntry } from '@/store/derive';
 import { addAxis, removeAxis } from '@/store/plot-axes';
@@ -302,7 +302,7 @@ describe('WebMCP shared plot', () => {
 		expect(state()).toEqual(before);
 	});
 
-	it('preserves Y zoom on time changes and resets all ranges on an empty request', async () => {
+	it('preserves Y zoom on time changes and requires both bounds', async () => {
 		const { tools } = plot();
 		setViewport({ xMin: 5, xMax: 15, yMin: 2000, yMax: 6000 });
 		await tools.set_crosshairs.execute({ crosshairs: [{ id: 1, timeMs: 10, value: 3000 }] });
@@ -318,9 +318,8 @@ describe('WebMCP shared plot', () => {
 		await expect(tools.set_time_window.execute({ startMs: 2, endMs: 2 })).rejects.toThrow(
 			'startMs must be less than endMs'
 		);
-		await tools.set_time_window.execute({});
-		expect(viewport().isFitAll).toBe(true);
-		expect(viewport().activeViewport).toEqual({ xMin: 0, xMax: 20, yMin: 0, yMax: 8800 });
+		await expect(tools.set_time_window.execute({})).rejects.toThrow();
+		expect(viewport().isFitAll).toBe(false);
 		expect(storeHost.view().crosshairs).toEqual([
 			{ id: 1, timeMs: 10, value: expect.closeTo(3000) }
 		]);
@@ -400,11 +399,20 @@ describe('WebMCP shared plot', () => {
 });
 
 describe('WebMCP registration', () => {
+	afterEach(() => vi.unstubAllGlobals());
+	it('permits plot actions without allowing arbitrary or destructive button presses', () => {
+		const press = (component: string, label: string) =>
+			allowUiAction({ component, label, ref: 'c1', action: 'press', args: [] });
+		expect(press('button', 'Zoom to full extent')).toBe(true);
+		expect(press('menu', 'Manage crosshairs')).toBe(true);
+		expect(press('button', 'Reset persistent data')).toBe(false);
+		expect(press('button', 'Delete example')).toBe(false);
+		expect(press('popover', 'Settings')).toBe(false);
+		expect(press('menu', 'Plot')).toBe(false);
+	});
 	it('feature-detects absence and registers with a single-input execute contract', async () => {
 		vi.stubGlobal('document', {});
 		mountWebMcp()();
-		vi.unstubAllGlobals();
-		mountWebMcp({} as ModelContext)();
 
 		const registered = new Map<string, ReturnType<typeof createWebMcpTools>[number]>();
 		const context = {
@@ -413,8 +421,13 @@ describe('WebMCP registration', () => {
 				options?.signal?.addEventListener('abort', () => registered.delete(tool.name));
 			})
 		};
-		const unmount = mountWebMcp(context);
-		await vi.waitFor(() => expect(registered.has('set_signal_axes')).toBe(true));
+		vi.stubGlobal('document', { modelContext: context });
+		const unmount = mountWebMcp();
+		await vi.waitFor(() =>
+			expect([...registered.keys()]).toEqual(
+				expect.arrayContaining(['set_signal_axes', 'act', 'snapshot', 'query'])
+			)
+		);
 		await expect(registered.get('describe_session')?.execute({})).resolves.toMatchObject({
 			traceLoading: false
 		});

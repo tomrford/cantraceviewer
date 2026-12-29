@@ -1,6 +1,5 @@
+@import '@ui-sdk/core/layer.css';
 @import 'tailwindcss';
-@import 'tw-animate-css';
-@import 'shadcn/tailwind.css';
 @import '@fontsource-variable/geist';
 @import '@fontsource-variable/geist-mono';
 
@@ -102,5 +101,79 @@
 		@apply font-sans;
 		-webkit-font-smoothing: antialiased;
 		-moz-osx-font-smoothing: grayscale;
+	}
+}
+
+@layer components {
+	.modal {
+		@apply fixed top-1/2 left-1/2 z-[70] grid w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl border bg-background p-5 text-xs shadow-lg outline-none;
+	}
+	[data-slot='dialog-backdrop'],
+	[data-slot='alert-dialog-backdrop'] {
+		@apply fixed inset-0 z-[60] bg-black/40;
+	}
+	[data-slot='dialog-title'],
+	[data-slot='alert-dialog-title'],
+	[data-slot='popover-title'] {
+		@apply text-sm font-medium;
+	}
+	[data-slot='dialog-description'],
+	[data-slot='alert-dialog-description'] {
+		@apply text-xs/relaxed text-muted-foreground;
+	}
+	[data-slot='tooltip-content'] {
+		@apply z-[90] inline-flex max-w-xs items-center gap-1.5 rounded-md border bg-popover px-3 py-1.5 text-xs text-popover-foreground shadow-md;
+	}
+	[data-slot='popover-content'] {
+		@apply z-[60] text-xs outline-none;
+	}
+	.control-group,
+	[data-slot='toggle-group'] {
+		@apply inline-flex items-center;
+	}
+	:is(.control-group, [data-slot='toggle-group']) > button {
+		@apply relative focus-visible:z-10;
+		&:not(:first-of-type) {
+			@apply -ml-px rounded-l-none;
+		}
+		&:not(:last-of-type) {
+			@apply rounded-r-none;
+		}
+	}
+	[data-slot='toggle'] {
+		@apply inline-flex h-8 min-w-7 items-center justify-center gap-1 rounded-md border border-input px-2 text-xs font-medium outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50 aria-pressed:bg-muted;
+		& svg {
+			@apply size-4;
+		}
+	}
+
+	[data-slot='select-trigger'] {
+		@apply inline-flex h-8 items-center justify-between gap-2 rounded-md border border-input px-2.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/50;
+	}
+	[data-slot='select-content'],
+	[data-slot='menu-content'],
+	[data-slot='menu-sub-content'] {
+		@apply z-[85] max-h-(--available-height) min-w-32 overflow-y-auto rounded-md border bg-popover p-1 text-xs text-popover-foreground shadow-md outline-none;
+	}
+	[data-slot='select-content'] {
+		width: var(--anchor-width);
+	}
+	[data-slot='select-item'],
+	[data-slot='menu-item'],
+	[data-slot='menu-sub-trigger'],
+	[data-slot='command-item'] {
+		@apply flex min-h-7 cursor-default items-center gap-2 rounded-sm px-2 py-1 outline-none select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-accent;
+		& svg {
+			@apply size-3.5;
+		}
+	}
+	[data-slot='menu-separator'] {
+		@apply -mx-1 my-1 h-px bg-border;
+	}
+	.control-group > button {
+		@apply inline-flex size-7 items-center justify-center rounded-md border border-input p-0 outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 aria-disabled:opacity-50;
+		& svg {
+			@apply pointer-events-none size-3.5;
+		}
 	}
 }

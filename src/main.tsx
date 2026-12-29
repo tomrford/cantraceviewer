@@ -14,7 +14,8 @@ import { connectPreferences } from '@/store/preferences';
 connectPreferences();
 void detectPlotRenderer();
 void loadDbcLibrary();
-mountWebMcp();
+const stopWebMcp = mountWebMcp();
+import.meta.hot?.dispose(stopWebMcp);
 refuseStrayFileDrops();
 
 const container = document.getElementById('app');
