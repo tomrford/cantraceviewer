@@ -256,23 +256,19 @@ export function createWebMcpTools(host: WebMcpHost): WebMcpTool[] {
 			name: 'set_time_window',
 			title: 'Set time window',
 			description:
-				'Set the visible plot time window in trace-relative milliseconds, clamped to the plot domain, preserving Y zoom. Omit both bounds to reset all axes to their full extent.',
+				'Set the visible plot time window in trace-relative milliseconds, clamped to the plot domain, preserving Y zoom. Use the Zoom to full extent button through act to reset all axes.',
 			inputSchema: {
 				type: 'object',
 				properties: {
 					startMs: { type: 'number' },
 					endMs: { type: 'number' }
 				},
+				required: ['startMs', 'endMs'],
 				additionalProperties: false
 			},
 			execute: async (input, options) => {
 				options?.signal?.throwIfAborted();
-				const bounds = input as Partial<WebMcpTimeRange>;
-				if (bounds.startMs === undefined && bounds.endMs === undefined) {
-					const applied = host.setTimeWindow(null);
-					return { ok: applied !== null, applied, view: host.view() };
-				}
-				const requested = bounds as WebMcpTimeRange;
+				const requested = input as WebMcpTimeRange;
 				if (!Number.isFinite(requested.startMs) || !Number.isFinite(requested.endMs)) {
 					throw new TypeError('startMs and endMs must be finite numbers.');
 				}

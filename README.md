@@ -8,6 +8,8 @@ I built this for all those times I wanted to "just see quickly what the 3 or 4 i
 
 The app is free and open source. It is a purely static site on Cloudflare Workers, so it costs me nothing to host. Feature requests are welcome, but I cannot promise to add everything. Keeping it focused is the point.
 
+Use Cmd/Ctrl+/ to search signals by name, message or CAN ID. Move through matches with the arrow keys, press Enter to add or remove the highlighted signal, then type to replace the search. Escape closes the selector. Cmd/Ctrl+K searches commands.
+
 Trace files and decoded series stay in memory for the current browser session. Saved DBC files stay in IndexedDB and display preferences stay in localStorage on the current device, so you can reuse them between sessions. DBC files embedded in MF4 traces are temporary and disappear with the trace. Trace files can be up to 500 MiB. Each DBC file can be up to 5 MiB; for a DBC embedded in an MF4 trace, the limit applies after decompression.
 
 [Request a feature or report a file-size problem in GitHub issues](https://github.com/tomrford/cantraceviewer/issues).
@@ -22,7 +24,11 @@ Updates download in the background. Close all viewer tabs when you finish workin
 
 ## Browser tools
 
-WebMCP requires HTTPS or localhost and a browser with `document.modelContext` enabled. In Chromium, check `chrome://flags/#enable-webmcp-testing`. Load files through the visible controls. Tools can search and select signals, arrange axes, set the time window and crosshairs, and inspect held samples at specific times. Inspection returns the latest sample at or before each time. Decoded arrays stay in the tab.
+WebMCP requires HTTPS or localhost and a browser with `document.modelContext` enabled. In Chromium, check `chrome://flags/#enable-webmcp-testing`. Load files through the visible controls.
+
+UI SDK provides `snapshot` and `query` to find controls and `act` to operate them. For example, send `{"steps":[{"ref":"Zoom to full extent","action":"press"}]}` to `act` to reset all axes. File loading, deletion and persistent data reset stay manual.
+
+The trace tools search and select signals, arrange axes, set exact time windows and crosshairs, and inspect held samples. `set_time_window` takes both `startMs` and `endMs` and preserves Y zoom. Inspection returns the latest sample at or before each time. Decoded arrays stay in the tab.
 
 ## Development
 

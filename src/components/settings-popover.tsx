@@ -1,4 +1,12 @@
-import { Popover as PopoverPrimitive } from '@base-ui/react/popover';
+import {
+	Popover,
+	PopoverClose,
+	PopoverContent,
+	PopoverTitle,
+	PopoverTrigger
+} from '@ui-sdk/react/popover';
+import { Toggle, ToggleGroup } from '@ui-sdk/react/toggle';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip';
 import {
 	Check,
 	CircleQuestionMark,
@@ -13,22 +21,11 @@ import {
 	Sun,
 	X
 } from 'lucide-react';
-import { useRef } from 'react';
 
 import { PanelHeader } from '@/components/panel-header';
 import { ShortcutKey } from '@/components/shortcut-key';
 import { Button, buttonVariants } from '@/components/ui/button';
-import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/components/ui/popover';
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue
-} from '@/components/ui/select';
-import { Toggle } from '@/components/ui/toggle';
-import { ToggleGroup } from '@/components/ui/toggle-group';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { Choice } from '@/components/ui/select';
 import { panelShadow } from '@/lib/panel-shadow';
 import type { LegendOrderMode } from '@/lib/plot/plot-signal-order';
 import { openHelp, resetPersistentData, setSettingsOpen } from '@/store/app-shell';
@@ -95,7 +92,6 @@ function OfflineBadge() {
 
 /** Settings popover including its trigger. */
 export function SettingsPopover() {
-	const panel = useRef<HTMLDivElement>(null);
 	const open = useAppStore((s) => s.settingsOpen);
 	const theme = useAppStore((s) => s.theme);
 	const timestampMode = useAppStore((s) => s.timestampMode);
@@ -105,9 +101,14 @@ export function SettingsPopover() {
 
 	return (
 		<Popover open={open} onOpenChange={setSettingsOpen}>
-			<Tooltip>
+			<Tooltip delay={500}>
 				<TooltipTrigger
-					render={<PopoverTrigger render={<Button size="icon-lg" />} aria-label="Open settings" />}
+					render={
+						<PopoverTrigger
+							className={buttonVariants({ size: 'icon-lg' })}
+							aria-label="Open settings"
+						/>
+					}
 				>
 					<Cog className="size-4" />
 				</TooltipTrigger>
@@ -120,15 +121,15 @@ export function SettingsPopover() {
 				aria-modal="false"
 				align="end"
 				sideOffset={-32}
-				ref={panel}
+
 				// The panel rather than its first button, whose tooltip would open on focus.
-				initialFocus={panel}
+				initialFocus="content"
 				className="relative grid w-[min(22rem,calc(100vw-1rem))] translate-x-2 -translate-y-2 gap-4 rounded-lg border border-border/70 bg-popover/90 p-4 pt-14 text-popover-foreground backdrop-blur-md"
 				style={panelShadow}
 			>
 				<PanelHeader>
 					<div className="flex items-center gap-1">
-						<Tooltip>
+						<Tooltip delay={500}>
 							<TooltipTrigger
 								render={
 									<Button
@@ -146,7 +147,7 @@ export function SettingsPopover() {
 								<ShortcutKey action="showHelp" />
 							</TooltipContent>
 						</Tooltip>
-						<Tooltip>
+						<Tooltip delay={500}>
 							<TooltipTrigger
 								render={
 									// oxlint-disable-next-line jsx-a11y/anchor-has-content -- content is passed through the trigger
@@ -165,12 +166,16 @@ export function SettingsPopover() {
 						</Tooltip>
 					</div>
 					<PopoverTitle className="text-center">Settings</PopoverTitle>
-					<PopoverPrimitive.Close
-						render={<Button variant="ghost" size="icon-lg" className="justify-self-end" />}
+					<PopoverClose
+						className={buttonVariants({
+							variant: 'ghost',
+							size: 'icon-lg',
+							className: 'justify-self-end'
+						})}
 						aria-label="Close settings"
 					>
 						<X className="size-4" />
-					</PopoverPrimitive.Close>
+					</PopoverClose>
 				</PanelHeader>
 
 				<div className="grid gap-2">
@@ -178,11 +183,12 @@ export function SettingsPopover() {
 					<ToggleGroup
 						aria-label="Theme"
 						className="grid grid-cols-3"
+						deselectable={false}
 						value={[theme]}
 						onValueChange={([value]) => value && setPreference('theme', value)}
 					>
 						{themeOptions.map(({ value, label, icon: Icon }) => (
-							<Toggle key={value} value={value} variant="outline" size="lg" className="gap-1.5">
+							<Toggle key={value} value={value} className="gap-1.5">
 								<Icon className="size-3.5" />
 								{label}
 							</Toggle>
@@ -190,46 +196,38 @@ export function SettingsPopover() {
 					</ToggleGroup>
 				</div>
 
-				<label className="grid gap-2" htmlFor="settings-timestamp-mode">
-					<span className="text-xs font-medium text-muted-foreground">X-axis timestamps</span>
-					<Select
+				<div className="grid gap-2">
+					<label
+						htmlFor="settings-timestamp-mode"
+						className="text-xs font-medium text-muted-foreground"
+					>
+						X-axis timestamps
+					</label>
+					<Choice
+						id="settings-timestamp-mode"
+						className="w-full leading-4"
 						items={timestampOptions}
 						value={timestampMode}
-						onValueChange={(value) => value && setPreference('timestampMode', value)}
-					>
-						<SelectTrigger id="settings-timestamp-mode" className="w-full leading-4">
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							{timestampOptions.map((option) => (
-								<SelectItem key={option.value} value={option.value}>
-									{option.label}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
-				</label>
+						onValueChange={(value) => setPreference('timestampMode', value)}
+					/>
+				</div>
 
-				<label className="grid gap-2" htmlFor="settings-legend-order">
-					<span className="text-xs font-medium text-muted-foreground">Legend order</span>
-					<Select
+				<div className="grid gap-2">
+					<label
+						htmlFor="settings-legend-order"
+						className="text-xs font-medium text-muted-foreground"
+					>
+						Legend order
+					</label>
+					<Choice
+						id="settings-legend-order"
+						className="w-full leading-4"
 						items={legendOrderOptions}
 						value={legendOrder}
-						onValueChange={(value) => value && setPreference('legendOrder', value)}
-					>
-						<SelectTrigger id="settings-legend-order" className="w-full leading-4">
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							{legendOrderOptions.map((option) => (
-								<SelectItem key={option.value} value={option.value}>
-									{option.label}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
+						onValueChange={(value) => setPreference('legendOrder', value)}
+					/>
 					<span className="text-xs text-muted-foreground">{legendOrderOption.description}</span>
-				</label>
+				</div>
 
 				<div className="grid gap-2 border-t pt-4">
 					<div className="flex items-center justify-between gap-2">
@@ -241,6 +239,7 @@ export function SettingsPopover() {
 						close the tab.
 					</p>
 					<Button
+						data-agent-hidden=""
 						variant="destructive"
 						size="lg"
 						className="gap-1.5 leading-4"

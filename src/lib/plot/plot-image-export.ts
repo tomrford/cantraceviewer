@@ -1,5 +1,4 @@
-import { toast } from 'sonner';
-
+import { toast } from '@/lib/toast';
 import { appStore } from '@/store/store';
 
 const EXPORT_BRAND = 'cantraceviewer.com';

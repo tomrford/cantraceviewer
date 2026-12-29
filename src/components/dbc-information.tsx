@@ -1,11 +1,10 @@
 import { Info } from 'lucide-react';
 
-import { Button } from '@/components/ui/button';
+import { buttonVariants } from '@/components/ui/button';
 import {
 	Dialog,
 	DialogContent,
 	DialogDescription,
-	DialogHeader,
 	DialogTitle,
 	DialogTrigger
 } from '@/components/ui/dialog';
@@ -20,13 +19,17 @@ export function DbcInformation({ file }: { file: DbcFileEntry }) {
 	return (
 		<Dialog>
 			<DialogTrigger
-				render={<Button variant="ghost" size="icon" className="text-muted-foreground" />}
+				className={buttonVariants({
+					variant: 'ghost',
+					size: 'icon',
+					className: 'text-muted-foreground'
+				})}
 				aria-label={`Information about ${file.name}`}
 			>
 				<Info />
 			</DialogTrigger>
 			<DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
-				<DialogHeader>
+				<div className="grid gap-2">
 					<DialogTitle className="pr-8 break-words">{file.name}</DialogTitle>
 					<DialogDescription className={warnings.length ? '' : 'sr-only'}>
 						{hasOmissions
@@ -35,7 +38,7 @@ export function DbcInformation({ file }: { file: DbcFileEntry }) {
 								? 'Some DBC definitions could not be applied.'
 								: 'DBC file information.'}
 					</DialogDescription>
-				</DialogHeader>
+				</div>
 				<dl className="space-y-1 text-muted-foreground">
 					<div className="flex justify-between gap-4">
 						<dt className="text-muted-foreground">Loaded messages</dt>

@@ -44,7 +44,7 @@ export const WALKTHROUGH_STEPS: WalkthroughStep[] = [
 		align: 'start',
 		title: 'Select signals',
 		description:
-			'Expand a message and tick a signal. The shared plot updates as you select signals.'
+			'Search by signal, message or CAN ID. Use the arrow keys to choose a result and Enter to add or remove it.'
 	},
 	{
 		id: 'controls',

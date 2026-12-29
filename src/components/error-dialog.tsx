@@ -1,12 +1,13 @@
 import {
 	AlertDialog,
-	AlertDialogAction,
+	AlertDialogBackdrop,
+	AlertDialogClose,
 	AlertDialogContent,
 	AlertDialogDescription,
-	AlertDialogFooter,
-	AlertDialogHeader,
 	AlertDialogTitle
-} from '@/components/ui/alert-dialog';
+} from '@ui-sdk/react/alert-dialog';
+
+import { buttonVariants } from '@/components/ui/button';
 
 /** Alert shown while `message` is set; both dismissal paths call `onDismiss`. */
 export function ErrorDialog({
@@ -25,17 +26,14 @@ export function ErrorDialog({
 				if (!open) onDismiss();
 			}}
 		>
-			{message !== null && (
-				<AlertDialogContent>
-					<AlertDialogHeader>
-						<AlertDialogTitle>{title}</AlertDialogTitle>
-						<AlertDialogDescription>{message}</AlertDialogDescription>
-					</AlertDialogHeader>
-					<AlertDialogFooter>
-						<AlertDialogAction onClick={onDismiss}>OK</AlertDialogAction>
-					</AlertDialogFooter>
-				</AlertDialogContent>
-			)}
+			<AlertDialogBackdrop />
+			<AlertDialogContent className="modal">
+				<AlertDialogTitle>{title}</AlertDialogTitle>
+				<AlertDialogDescription>{message}</AlertDialogDescription>
+				<AlertDialogClose className={buttonVariants({ className: 'justify-self-end' })}>
+					OK
+				</AlertDialogClose>
+			</AlertDialogContent>
 		</AlertDialog>
 	);
 }

@@ -1,12 +1,10 @@
 import { ShortcutKey } from '@/components/shortcut-key';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import {
 	Dialog,
 	DialogClose,
 	DialogContent,
 	DialogDescription,
-	DialogFooter,
-	DialogHeader,
 	DialogTitle
 } from '@/components/ui/dialog';
 import { groupedShortcuts, shortcutLabel } from '@/lib/keyboard-shortcuts';
@@ -27,7 +25,7 @@ export function HelpDialog() {
 	return (
 		<Dialog open={open} onOpenChange={setHelpOpen}>
 			<DialogContent className="max-h-[85vh] gap-0 overflow-y-auto sm:max-w-lg">
-				<DialogHeader>
+				<div className="grid gap-2">
 					<DialogTitle>CAN Trace Viewer</DialogTitle>
 					<DialogDescription className="space-y-2 text-left text-pretty">
 						<span className="block">
@@ -56,7 +54,7 @@ export function HelpDialog() {
 							.
 						</span>
 					</DialogDescription>
-				</DialogHeader>
+				</div>
 
 				<div className="mt-6 grid gap-5">
 					{groups.map(({ group, actions }) => (
@@ -72,12 +70,14 @@ export function HelpDialog() {
 					))}
 				</div>
 
-				<DialogFooter className="mt-6">
-					<DialogClose render={<Button variant="outline" size="lg" />}>Close</DialogClose>
+				<div className="mt-6 flex justify-end gap-2">
+					<DialogClose className={buttonVariants({ variant: 'outline', size: 'lg' })}>
+						Close
+					</DialogClose>
 					<Button size="lg" onClick={showTour}>
 						Show quick tour
 					</Button>
-				</DialogFooter>
+				</div>
 			</DialogContent>
 		</Dialog>
 	);

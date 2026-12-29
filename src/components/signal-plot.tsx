@@ -1,48 +1,31 @@
 import {
-	BoxSelect,
-	Copy,
-	Crosshair,
-	Download,
-	Expand,
-	Minus,
-	Plus,
-	RotateCcw,
-	X
-} from 'lucide-react';
+	Menu,
+	MenuContent,
+	MenuItem,
+	MenuSeparator,
+	MenuSub,
+	MenuSubContent,
+	MenuSubTrigger
+} from '@ui-sdk/react/menu';
+import { BoxSelect, ChevronRight, Copy, Crosshair, Download, RotateCcw, X } from 'lucide-react';
 import { type ComponentProps, useEffect, useRef, useState, useTransition } from 'react';
 
+import { CrosshairItems } from '@/components/crosshair-items';
 import { DropOverlay } from '@/components/drop-overlay';
 import { PlotCrosshairOverlay } from '@/components/plot-crosshair-overlay';
 import { PlotInteraction } from '@/components/plot-interaction';
 import { ShortcutKey } from '@/components/shortcut-key';
 import { SignalPlotAxes } from '@/components/signal-plot-axes';
 import { SignalPlotLegend } from '@/components/signal-plot-legend';
-import {
-	ContextMenu,
-	ContextMenuContent,
-	ContextMenuItem,
-	ContextMenuSeparator,
-	ContextMenuShortcut,
-	ContextMenuSub,
-	ContextMenuSubContent,
-	ContextMenuSubTrigger
-} from '@/components/ui/context-menu';
-import type { ShortcutAction } from '@/lib/keyboard-shortcuts';
+import { zoomActions } from '@/components/zoom-actions';
+import { shortcutLabel } from '@/lib/keyboard-shortcuts';
 import { mountChart, type RendererState } from '@/lib/plot/plot-chart';
 import type { CrosshairId } from '@/lib/plot/plot-crosshair';
 import { exportPlotImage, type ImageDestination } from '@/lib/plot/plot-image-export';
 import type { PlotPoint } from '@/lib/plot/plot-viewport';
 import { cn } from '@/lib/utils';
 import { clearSelectedSignals } from '@/store/plot-data';
-import {
-	clearCrosshairs,
-	deleteCrosshair,
-	resetZoom,
-	toggleBoxZoom,
-	upsertCrosshair,
-	zoomIn,
-	zoomOut
-} from '@/store/plot-view';
+import { deleteCrosshair, toggleBoxZoom, upsertCrosshair } from '@/store/plot-view';
 import { useAppStore } from '@/store/store';
 
 const EMPTY_MESSAGE = 'Select signals from the signal selector to view them.';
@@ -68,7 +51,6 @@ export function SignalPlot({
 	const hasSelectedSignals = useAppStore((s) => s.selected.size > 0);
 	const dataReady = useAppStore((s) => s.plotModel.fullDomain !== null);
 	const isFitAll = useAppStore((s) => s.isFitAll);
-	const hasCrosshairs = useAppStore((s) => s.crosshairs.length > 0);
 	const boxZoomEnabled = useAppStore((s) => s.boxZoomEnabled);
 	const legendVisible = useAppStore((s) => s.legendVisible);
 	// A remembered point is meaningless once nothing is plotted.
@@ -126,83 +108,70 @@ export function SignalPlot({
 			<div ref={surfaceRef} className="absolute inset-0" aria-label="Selected signal plot" />
 
 			{hasPlottableSignals && (
-				<ContextMenu>
+				<Menu>
 					<PlotInteraction plotSurface={surfaceRef} onContextMenuPoint={rememberContextMenuPoint}>
 						<PlotCrosshairOverlay id={1} onContextMenuPoint={rememberContextMenuPoint} />
 						<PlotCrosshairOverlay id={2} onContextMenuPoint={rememberContextMenuPoint} />
 					</PlotInteraction>
-					<ContextMenuContent className="w-52">
-						<ContextMenuItem onClick={zoomIn}>
-							<Plus />
-							Zoom in
-							<MenuShortcut action="zoomIn" />
-						</ContextMenuItem>
-						<ContextMenuItem onClick={zoomOut}>
-							<Minus />
-							Zoom out
-							<MenuShortcut action="zoomOut" />
-						</ContextMenuItem>
-						<ContextMenuItem disabled={isFitAll} onClick={resetZoom}>
-							<Expand />
-							Zoom to full extent
-							<MenuShortcut action="resetZoom" />
-						</ContextMenuItem>
-						<ContextMenuSeparator />
-						<ContextMenuSub>
-							<ContextMenuSubTrigger>
+					<MenuContent className="w-52">
+						{zoomActions.map(({ action, Icon, run }) => (
+							<MenuItem
+								key={action}
+								value={action}
+								disabled={action === 'resetZoom' && isFitAll}
+								onSelect={run}
+							>
+								<Icon />
+								{shortcutLabel(action)}
+								<ShortcutKey action={action} className="ml-auto" />
+							</MenuItem>
+						))}
+						<MenuSeparator />
+						<MenuSub>
+							<MenuSubTrigger>
 								<Crosshair />
 								Crosshairs
-							</ContextMenuSubTrigger>
-							<ContextMenuSubContent className="w-44">
-								{([1, 2] as const).map((id) => (
-									<ContextMenuItem
-										key={id}
-										disabled={!contextMenu?.point}
-										onClick={() => placeCrosshairAtContextPoint(id)}
-									>
-										<Crosshair />
-										Place C{id}
-										<MenuShortcut action={id === 1 ? 'placeC1' : 'placeC2'} />
-									</ContextMenuItem>
-								))}
-								<ContextMenuItem disabled={!hasCrosshairs} onClick={clearCrosshairs}>
-									<X />
-									Clear all
-									<MenuShortcut action="clearCrosshairs" />
-								</ContextMenuItem>
-							</ContextMenuSubContent>
-						</ContextMenuSub>
+								<ChevronRight className="ml-auto" />
+							</MenuSubTrigger>
+							<MenuSubContent className="w-44">
+								<CrosshairItems
+									atPointer
+									place={placeCrosshairAtContextPoint}
+									disabled={!contextMenu?.point}
+								/>
+							</MenuSubContent>
+						</MenuSub>
 						{removableCrosshair !== null && (
-							<ContextMenuItem onClick={() => deleteCrosshair(removableCrosshair)}>
+							<MenuItem onSelect={() => deleteCrosshair(removableCrosshair)}>
 								<X />
 								Remove C{removableCrosshair}
-							</ContextMenuItem>
+							</MenuItem>
 						)}
-						<ContextMenuItem onClick={toggleBoxZoom}>
+						<MenuItem onSelect={toggleBoxZoom}>
 							<BoxSelect />
 							{boxZoomEnabled ? 'Use drag pan' : 'Use box zoom'}
-							<MenuShortcut action="toggleBoxZoom" />
-						</ContextMenuItem>
-						<ContextMenuSeparator />
-						<ContextMenuItem disabled={imageExportBusy} onClick={() => exportCurrentView('copy')}>
+							<ShortcutKey className="ml-auto" action="toggleBoxZoom" />
+						</MenuItem>
+						<MenuSeparator />
+						<MenuItem disabled={imageExportBusy} onSelect={() => exportCurrentView('copy')}>
 							<Copy />
 							Copy image
-						</ContextMenuItem>
-						<ContextMenuItem disabled={imageExportBusy} onClick={() => exportCurrentView('save')}>
+						</MenuItem>
+						<MenuItem disabled={imageExportBusy} onSelect={() => exportCurrentView('save')}>
 							<Download />
 							Save image
-						</ContextMenuItem>
-						<ContextMenuSeparator />
-						<ContextMenuItem
+						</MenuItem>
+						<MenuSeparator />
+						<MenuItem
 							disabled={!hasSelectedSignals}
-							variant="destructive"
-							onClick={clearSelectedSignals}
+							className="text-destructive"
+							onSelect={clearSelectedSignals}
 						>
 							<RotateCcw />
 							Clear selected signals
-						</ContextMenuItem>
-					</ContextMenuContent>
-				</ContextMenu>
+						</MenuItem>
+					</MenuContent>
+				</Menu>
 			)}
 
 			{hasData && renderer.status === 'ready' && <SignalPlotAxes />}
@@ -220,13 +189,5 @@ export function SignalPlot({
 				</div>
 			)}
 		</section>
-	);
-}
-
-function MenuShortcut({ action }: { action: ShortcutAction }) {
-	return (
-		<ContextMenuShortcut>
-			<ShortcutKey action={action} />
-		</ContextMenuShortcut>
 	);
 }
