@@ -1,4 +1,11 @@
 import {
+	bindDrag,
+	bindDragPreview,
+	createAutoScroll,
+	type DragPreview,
+	dragThreshold
+} from '@ui-sdk/core';
+import {
 	createMenuController,
 	Menu,
 	MenuContent,
@@ -7,7 +14,7 @@ import {
 	MenuItem
 } from '@ui-sdk/react/menu';
 import { GripVertical, Plus, Trash2 } from 'lucide-react';
-import { type DragEvent, useState } from 'react';
+import { type RefObject, useEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 
 import { SourceBadge } from '@/components/source-badge';
@@ -34,9 +41,6 @@ import { axisFitRange, type PlotAxisView } from '@/store/derive';
 import { addAxis, assignAxis, assignToNewAxis, canAddAxis, removeAxis } from '@/store/plot-axes';
 import { setLegendCrosshairMode } from '@/store/plot-view';
 import { type AppState, useAppStore } from '@/store/store';
-
-// A private type, so axis groups ignore files and text dragged in from elsewhere.
-const SIGNAL_DRAG_TYPE = 'application/x-cantraceviewer-signal';
 
 /**
  * Plot legend: signals grouped by Y axis with crosshair readouts and axis management. Readouts
@@ -174,38 +178,18 @@ function LegendAxisGroup({
 	const cursorText = useAppStore((s) =>
 		showHeader && axis.signals.length > 0 ? axisCursorText(s, axis.id) : null
 	);
-	const [dropActive, setDropActive] = useState(false);
-
-	function allowDrop(event: DragEvent) {
-		if (!event.dataTransfer.types.includes(SIGNAL_DRAG_TYPE)) return;
-		event.preventDefault();
-		event.dataTransfer.dropEffect = 'move';
-		setDropActive(true);
-	}
-
-	function drop(event: DragEvent) {
-		event.preventDefault();
-		setDropActive(false);
-		const signalKey = event.dataTransfer.getData(SIGNAL_DRAG_TYPE);
-		if (signalKey) assignAxis(signalKey, axis.id);
-	}
 
 	return (
-		// A drop target for legend rows; the move menu is the keyboard path.
-		// oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
 		<div
 			className={cn(
-				'rounded-md',
-				showHeader && 'border border-transparent p-1.5',
-				dropActive && 'border-dashed border-ring! bg-accent/40'
+				'rounded-md data-[drop-active]:border-dashed data-[drop-active]:border-ring data-[drop-active]:bg-accent/40',
+				showHeader && 'border border-transparent p-1.5'
 			)}
+			data-legend-axis={axis.id}
 			// A div keeps the block layout that a fieldset would change.
 			// oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
 			role="group"
 			aria-label={axis.label}
-			onDragOver={allowDrop}
-			onDragLeave={() => setDropActive(false)}
-			onDrop={drop}
 		>
 			{showHeader && (
 				<div className="mb-1.5 flex items-center gap-2 text-xs">
@@ -257,26 +241,8 @@ function LegendSignalRow({
 		useShallow((s) => legendValue(view, s.crosshairs, s.legendCrosshairMode))
 	);
 
-	function startDrag(event: DragEvent) {
-		if (!movable) return;
-		event.dataTransfer.setData(SIGNAL_DRAG_TYPE, signal.key);
-		event.dataTransfer.effectAllowed = 'move';
-		// Anchor the preview under the grip.
-		const row = event.currentTarget.closest('li');
-		if (!row) return;
-		const { left, top } = row.getBoundingClientRect();
-		// Give WebKit an opaque drag image outside the legend's backdrop filter.
-		const preview = document.createElement('div');
-		preview.className =
-			'fixed top-0 left-0 pointer-events-none flex items-center gap-2 rounded-sm bg-popover px-2 py-1 text-xs text-popover-foreground';
-		const swatch = document.createElement('span');
-		swatch.className = 'size-2 rounded-full';
-		swatch.style.backgroundColor = view.color;
-		preview.append(swatch, signal.label);
-		document.body.append(preview);
-		event.dataTransfer.setDragImage(preview, event.clientX - left, event.clientY - top);
-		requestAnimationFrame(() => preview.remove());
-	}
+	const stopDrag = useRef<(() => void) | null>(null);
+	useEffect(() => () => stopDrag.current?.(), [movable]);
 
 	return (
 		<li
@@ -295,8 +261,11 @@ function LegendSignalRow({
 				<MenuContextTrigger
 					render={<button type="button" aria-label={`Move ${signal.label} to another Y axis`} />}
 					id={moveTriggerId(signal.key)}
-					draggable
-					onDragStart={startDrag}
+					onPointerDown={({ currentTarget, nativeEvent }) => {
+						if (!nativeEvent.isPrimary || nativeEvent.button !== 0 || nativeEvent.ctrlKey) return;
+						stopDrag.current?.();
+						bindSignalDrag(currentTarget, nativeEvent, signal.key, stopDrag);
+					}}
 					payload={signal.key}
 					onKeyDown={(event) => {
 						if (
@@ -313,7 +282,7 @@ function LegendSignalRow({
 					title="Drag to another Y axis; right-click or press Enter for move options"
 					className={cn(
 						buttonVariants({ variant: 'ghost', size: 'icon-xs' }),
-						'cursor-grab appearance-none p-0 text-popover-foreground/80 hover:text-foreground active:cursor-grabbing'
+						'cursor-grab touch-none appearance-none p-0 text-popover-foreground/80 hover:text-foreground active:cursor-grabbing'
 					)}
 				>
 					<GripVertical size={16} strokeWidth={2.5} />
@@ -350,6 +319,61 @@ function LegendSignalRow({
 			)}
 		</li>
 	);
+}
+
+// Keep the preview in the page so Safari paints the same text and swatch as the legend.
+function bindSignalDrag(
+	grip: HTMLElement,
+	down: PointerEvent,
+	key: string,
+	cleanup: RefObject<(() => void) | null>
+) {
+	const row = grip.closest('li');
+	if (!row) return;
+	let preview: DragPreview | undefined;
+	let target: HTMLElement | null = null;
+	let x = down.clientX;
+	let y = down.clientY;
+	function updateTarget() {
+		const next =
+			document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-legend-axis]') ?? null;
+		if (next === target) return;
+		target?.removeAttribute('data-drop-active');
+		target = next;
+		target?.setAttribute('data-drop-active', '');
+	}
+	const scroll = createAutoScroll({ onScroll: updateTarget });
+	function clear() {
+		cleanup.current = null;
+		scroll.stop();
+		target?.removeAttribute('data-drop-active');
+		preview?.remove();
+	}
+	const stop = bindDrag(grip, down, {
+		threshold: dragThreshold,
+		cancelOnEscape: true,
+		onStart() {
+			preview = bindDragPreview(row, { x, y });
+			preview.el.style.backgroundColor = 'var(--popover)';
+			preview.el.classList.add('shadow-md', 'ring-1', 'ring-border');
+		},
+		onMove(point) {
+			x = point.x;
+			y = point.y;
+			preview?.move(x, y);
+			scroll.update(x, y);
+			updateTarget();
+		},
+		onEnd(_, canceled) {
+			const axis = target?.dataset.legendAxis;
+			clear();
+			if (!canceled && axis) assignAxis(key, axis);
+		}
+	});
+	cleanup.current = () => {
+		stop();
+		clear();
+	};
 }
 
 function legendValue(
