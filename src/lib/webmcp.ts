@@ -55,8 +55,8 @@ export function allowUiAction({ component, action, label }: AgentAction): boolea
 			);
 		case 'popover':
 			return action === 'setOpen' && (label === 'Open settings' || label === 'Settings');
-		case 'input':
-			return label === 'Search' && (action === 'setValue' || action === 'clear');
+		case 'command':
+			return label === 'Search' && action === 'setQuery';
 		case 'toggle':
 			return (
 				action === 'setPressed' ||

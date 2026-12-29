@@ -95,6 +95,8 @@ export function PlotInteraction({
 	}
 
 	function startButtonDrag(event: PointerEvent) {
+		// The SDK can open the menu on a long press without a contextmenu event.
+		if (event.pointerType === 'touch' && event.isPrimary) rememberContextMenuPoint(event);
 		if (event.button === 0) startDrag(event, boxZoomEnabled ? 'box' : 'pan');
 	}
 

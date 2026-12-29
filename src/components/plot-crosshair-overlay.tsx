@@ -53,6 +53,7 @@ export function PlotCrosshairOverlay({
 
 	function startDrag(axis: CrosshairDragAxis, event: PointerEvent<HTMLElement>) {
 		if (event.button !== 0) return;
+		if (event.pointerType === 'touch' && event.isPrimary) rememberContextMenuPoint(event);
 		event.preventDefault();
 		event.stopPropagation();
 		event.currentTarget.setPointerCapture(event.pointerId);

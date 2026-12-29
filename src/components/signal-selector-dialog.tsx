@@ -60,11 +60,17 @@ export function SignalSelectorDialog({
 		useShallow((s) => (open && activeOnly ? new Set(s.selected.keys()) : null))
 	);
 	const filtering = !!search.trim() || activeOnly;
-	const [highlight, setHighlight] = useState(0);
+	const [cursor, setCursor] = useState<{ value: string; index: number } | null>(null);
 	const results = useMemo(
 		() => (indexes && filtering ? searchSignals(indexes, search, hideUnavailable, selected) : []),
 		[indexes, filtering, search, hideUnavailable, selected]
 	);
+	// Command remounts on reopen. Keep its Enter target and the virtual window in sync.
+	const current = cursor && results[cursor.index];
+	const highlight =
+		cursor && current?.value === cursor.value && !current.disabled
+			? cursor.index
+			: results.findIndex((item) => !item.disabled);
 	const rows = useMemo(
 		() => (indexes && !filtering ? selectorRows(indexes, expansion, hideUnavailable) : []),
 		[indexes, filtering, expansion, hideUnavailable]
@@ -160,7 +166,10 @@ export function SignalSelectorDialog({
 						filter={false}
 						autoHighlight
 						loop={false}
-						onValueChange={(_, { index }) => setHighlight(index)}
+						value={results[highlight]?.value ?? null}
+						onValueChange={(value, { index }) =>
+							setCursor(value === null ? null : { value, index })
+						}
 						onAction={(key, { event }) => {
 							if (event instanceof KeyboardEvent && event.repeat) return;
 							handleToggleSignal(key);
