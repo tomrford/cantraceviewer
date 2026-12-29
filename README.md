@@ -32,3 +32,5 @@ nix develop -c bun run dev
 Run `nix develop -c bun run validate` before submitting changes. This checks the committed bundle against a fresh release build. Use `package:validate` for package release checks, including an isolated app build against the tarball. Run builds serially within a checkout because they share generated outputs.
 
 For plot rendering and interactions, follow the [browser verification recipes](.agents/skills/verify-cantraceviewer/SKILL.md).
+
+For repeatable direct and browser Worker timings, see the [trace benchmark](scripts/bench/README.md).
