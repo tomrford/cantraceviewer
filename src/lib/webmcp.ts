@@ -42,7 +42,7 @@ const plotButtons = new Set([
 ]);
 
 // A generic press on a dialog or popover could reach file pickers, saved-file deletion or reset.
-export function allowUiAction({ component, action, label }: AgentAction): boolean {
+export function allowUiAction({ component, action, label, args }: AgentAction): boolean {
 	if (!label) return false;
 	switch (component) {
 		case 'button':
@@ -56,7 +56,12 @@ export function allowUiAction({ component, action, label }: AgentAction): boolea
 		case 'popover':
 			return action === 'setOpen' && (label === 'Open settings' || label === 'Settings');
 		case 'command':
-			return label === 'Search' && action === 'setQuery';
+			return (
+				label === 'Search' &&
+				action === 'setQuery' &&
+				args.length === 1 &&
+				typeof args[0] === 'string'
+			);
 		case 'toggle':
 			return (
 				action === 'setPressed' ||

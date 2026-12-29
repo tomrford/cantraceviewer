@@ -410,6 +410,19 @@ describe('WebMCP registration', () => {
 		expect(press('popover', 'Settings')).toBe(false);
 		expect(press('menu', 'Plot')).toBe(false);
 	});
+	it('only accepts text queries for the signal search command', () => {
+		const search = (query: unknown) =>
+			allowUiAction({
+				component: 'command',
+				label: 'Search',
+				ref: 'c1',
+				action: 'setQuery',
+				args: [query]
+			});
+		expect(search('120')).toBe(true);
+		expect(search('')).toBe(true);
+		expect(search(120)).toBe(false);
+	});
 	it('feature-detects absence and registers with a single-input execute contract', async () => {
 		vi.stubGlobal('document', {});
 		mountWebMcp()();
